@@ -45,6 +45,24 @@
 -- Cache compiled Lua bytecode for every module and plugin/ file.
 if vim.loader then vim.loader.enable() end
 
+-- Start language servers right after the first screen is drawn instead of
+-- inside startup's FileType event, so spawning gopls & co. never delays the
+-- first paint. Calls made during startup are queued; later calls run directly,
+-- and enable() after startup attaches already-open buffers itself.
+do
+  local enable, pending = vim.lsp.enable, {}
+  vim.lsp.enable = function(name, flag)
+    if vim.v.vim_did_enter == 1 then return enable(name, flag) end
+    pending[#pending + 1] = { name, flag }
+  end
+  vim.api.nvim_create_autocmd('VimEnter', { once = true, callback = function()
+    vim.schedule(function()
+      vim.lsp.enable = enable
+      for _, p in ipairs(pending) do enable(p[1], p[2]) end
+    end)
+  end })
+end
+
 local uv = vim.uv or vim.loop
 vim.g.__startup_hrtime = uv and uv.hrtime and uv.hrtime() or nil
 
