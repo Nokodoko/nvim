@@ -87,8 +87,14 @@ now_if_args(function()
   local isnt_installed = function(lang)
     return #vim.api.nvim_get_runtime_file('parser/' .. lang .. '.*', false) == 0
   end
-  local to_install = vim.tbl_filter(isnt_installed, languages)
-  if #to_install > 0 then require('nvim-treesitter').install(to_install) end
+  -- Parsers are never installed/compiled at startup (with any parser missing,
+  -- that stalled every launch). Run `:TSInstallConfigured` once per machine
+  -- and after adding a language above.
+  vim.api.nvim_create_user_command('TSInstallConfigured', function()
+    local to_install = vim.tbl_filter(isnt_installed, languages)
+    if #to_install == 0 then return vim.notify('All configured parsers are installed') end
+    require('nvim-treesitter').install(to_install)
+  end, { desc = 'Install the tree-sitter parsers listed in plugin/40_plugins.lua' })
 
   -- Enable tree-sitter after opening a file for a target language
   local filetypes = {}
