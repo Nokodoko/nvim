@@ -210,7 +210,14 @@ vim.lsp.config('basedpyright', {
     })
 
 --------------------------------------------------
-    vim.api.nvim_buf_set_keymap(bufnr, '<leader>l',':LspPyriright', {
+    -- A buffer-local user command (these opts are user-command opts; the old
+    -- nvim_buf_set_keymap call was missing its mode argument and errored).
+    vim.api.nvim_buf_create_user_command(bufnr, 'LspPyrightSetPythonPath', function(opts)
+      for _, c in ipairs(vim.lsp.get_clients({ bufnr = bufnr, name = 'basedpyright' })) do
+        c.settings = vim.tbl_deep_extend('force', c.settings or {}, { python = { pythonPath = opts.args } })
+        c:notify('workspace/didChangeConfiguration', { settings = c.settings })
+      end
+    end, {
       desc = 'Reconfigure basedpyright with the provided python path',
       nargs = 1,
       complete = 'file',
