@@ -37,7 +37,8 @@ local now_if_args = _G.Config.now_if_args
 -- - `:h MiniHues-examples` - how to define highlighting with 'mini.hues'
 -- - 'plugin/40_plugins.lua' honorable mentions - other good color schemes
 now(function()
-  vim.cmd('colorscheme miniwinter')
+  -- 'miniwinter' is not loaded at startup: 'tokyodark' (40_plugins.lua) is
+  -- applied after it and replaced it anyway. `:colorscheme miniwinter` works.
   vim.api.nvim_set_hl(0, 'Normal', { bg = 'NONE' })
   vim.api.nvim_set_hl(0, 'NormalFloat', { bg = 'NONE' })
   vim.api.nvim_set_hl(0, 'NormalNC', { bg = 'NONE' })
