@@ -42,6 +42,9 @@
 -- - "See 'path/to/file'" means see open file at described path and read it.
 -- - `:SomeCommand ...` or `:lua ...` means execute mentioned command.
 
+-- Cache compiled Lua bytecode for every module and plugin/ file.
+if vim.loader then vim.loader.enable() end
+
 local uv = vim.uv or vim.loop
 vim.g.__startup_hrtime = uv and uv.hrtime and uv.hrtime() or nil
 
