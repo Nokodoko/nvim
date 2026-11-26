@@ -225,6 +225,22 @@ vim.lsp.config('basedpyright', {
   end,
 })
 
+-- GO LANGUAGE SERVER (gopls)
+-- ~/go/bin is not always on the PATH nvim inherits (e.g. launched from dmenu), so fall back to it.
+vim.lsp.enable('gopls')
+vim.lsp.config('gopls', {
+  cmd = { vim.fn.exepath('gopls') ~= '' and 'gopls' or vim.fn.expand('~/go/bin/gopls') },
+  filetypes = { 'go', 'gomod', 'gowork', 'gotmpl' },
+  root_markers = { 'go.work', 'go.mod', '.git' },
+  settings = {
+    gopls = {
+      gofumpt = true,
+      staticcheck = true,
+      analyses = { unusedparams = true, shadow = true },
+    },
+  },
+})
+
 -- 5. JAVASCRIPT/TYPESCRIPT LANGUAGE SERVER (ts_ls)
 vim.lsp.enable('ts_ls')
 vim.lsp.config('ts_ls', {
