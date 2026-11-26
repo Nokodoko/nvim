@@ -13,9 +13,10 @@ if vim.g.skip_plugins and vim.tbl_contains(vim.g.skip_plugins, '00_uilog') then 
 -- screen row under the cursor -- so "grid has text" vs "screen shows none"
 -- can be told apart from the log alone.
 --
--- Disable with `nvim --cmd "let g:uilog = 0"`. Remove this file when done.
+-- Off by default (it wrote a log file on every start). Enable for one run with
+-- `nvim --cmd "let g:uilog = 1"` or `NVIM_UILOG=/path/to/log nvim`.
 
-if vim.g.uilog == 0 then return end
+if vim.g.uilog ~= 1 and not vim.env.NVIM_UILOG then return end
 
 local path = vim.env.NVIM_UILOG or '/tmp/nvim-ui.log'
 local t0 = vim.uv.hrtime()

@@ -87,8 +87,14 @@ now_if_args(function()
   local isnt_installed = function(lang)
     return #vim.api.nvim_get_runtime_file('parser/' .. lang .. '.*', false) == 0
   end
-  local to_install = vim.tbl_filter(isnt_installed, languages)
-  if #to_install > 0 then require('nvim-treesitter').install(to_install) end
+  -- Parsers are never installed/compiled at startup (with any parser missing,
+  -- that stalled every launch). Run `:TSInstallConfigured` once per machine
+  -- and after adding a language above.
+  vim.api.nvim_create_user_command('TSInstallConfigured', function()
+    local to_install = vim.tbl_filter(isnt_installed, languages)
+    if #to_install == 0 then return vim.notify('All configured parsers are installed') end
+    require('nvim-treesitter').install(to_install)
+  end, { desc = 'Install the tree-sitter parsers listed in plugin/40_plugins.lua' })
 
   -- Enable tree-sitter after opening a file for a target language
   local filetypes = {}
@@ -818,26 +824,42 @@ if vim.g.no_noice ~= 1 then later(function()
   })
 end) end
 
-require('mini.hues').setup({
-  background = '#2f1c22',
-  foreground = '#cdc4c6',
-  plugins = {
-    default = false,
-    ['nvim-mini/mini.nvim'] = true,
-  },
-})
+-- 'mini.hues' palette: no longer applied at startup ('tokyodark' below
+-- replaced it on every launch). Apply on demand with `:MiniHuesN0ko`.
+vim.api.nvim_create_user_command('MiniHuesN0ko', function()
+  require('mini.hues').setup({
+    background = '#2f1c22',
+    foreground = '#cdc4c6',
+    plugins = {
+      default = false,
+      ['nvim-mini/mini.nvim'] = true,
+    },
+  })
+end, { desc = "Apply n0ko's mini.hues palette" })
 
 -- Beautiful, usable, well maintained color schemes outside of 'mini.nvim' and
 -- have full support of its highlight groups. Use if you don't like 'miniwinter'
 -- enabled in 'plugin/30_mini.lua' or other suggested 'mini.hues' based ones.
 MiniDeps.now(function()
-  -- Install only those that you need
+  -- Only the active scheme loads at startup.
   add('tiagovla/tokyodark.nvim')
-  add('catppuccin/nvim')
-  add('EdenEast/nightfox.nvim')
-  add('ellisonleao/gruvbox.nvim')
-  add('Mofiqul/dracula.nvim')
-
-  -- Enable only one
-vim.cmd('color tokyodark')
+  vim.cmd('color tokyodark')
 end)
+
+-- The other schemes load on first use: `:colorscheme <name>` fires
+-- ColorSchemePre before Neovim searches 'runtimepath', so the plugin is added
+-- just in time. (They are not listed in `:colorscheme <Tab>` until loaded.)
+local lazy_schemes = {
+  ['catppuccin/nvim'] = { 'catppuccin*' },
+  ['EdenEast/nightfox.nvim'] = { 'nightfox', 'dayfox', 'dawnfox', 'duskfox', 'nordfox', 'terafox', 'carbonfox' },
+  ['ellisonleao/gruvbox.nvim'] = { 'gruvbox' },
+  ['Mofiqul/dracula.nvim'] = { 'dracula*' },
+}
+for source, patterns in pairs(lazy_schemes) do
+  vim.api.nvim_create_autocmd('ColorSchemePre', {
+    pattern = patterns,
+    once = true,
+    callback = function() add(source) end,
+    desc = 'Load ' .. source .. ' on first :colorscheme',
+  })
+end

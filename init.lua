@@ -42,6 +42,9 @@
 -- - "See 'path/to/file'" means see open file at described path and read it.
 -- - `:SomeCommand ...` or `:lua ...` means execute mentioned command.
 
+-- Cache compiled Lua bytecode for every module and plugin/ file.
+if vim.loader then vim.loader.enable() end
+
 local uv = vim.uv or vim.loop
 vim.g.__startup_hrtime = uv and uv.hrtime and uv.hrtime() or nil
 
@@ -207,12 +210,35 @@ vim.lsp.config('basedpyright', {
     })
 
 --------------------------------------------------
-    vim.api.nvim_buf_set_keymap(bufnr, '<leader>l',':LspPyriright', {
+    -- A buffer-local user command (these opts are user-command opts; the old
+    -- nvim_buf_set_keymap call was missing its mode argument and errored).
+    vim.api.nvim_buf_create_user_command(bufnr, 'LspPyrightSetPythonPath', function(opts)
+      for _, c in ipairs(vim.lsp.get_clients({ bufnr = bufnr, name = 'basedpyright' })) do
+        c.settings = vim.tbl_deep_extend('force', c.settings or {}, { python = { pythonPath = opts.args } })
+        c:notify('workspace/didChangeConfiguration', { settings = c.settings })
+      end
+    end, {
       desc = 'Reconfigure basedpyright with the provided python path',
       nargs = 1,
       complete = 'file',
     })
   end,
+})
+
+-- GO LANGUAGE SERVER (gopls)
+-- ~/go/bin is not always on the PATH nvim inherits (e.g. launched from dmenu), so fall back to it.
+vim.lsp.enable('gopls')
+vim.lsp.config('gopls', {
+  cmd = { vim.fn.exepath('gopls') ~= '' and 'gopls' or vim.fn.expand('~/go/bin/gopls') },
+  filetypes = { 'go', 'gomod', 'gowork', 'gotmpl' },
+  root_markers = { 'go.work', 'go.mod', '.git' },
+  settings = {
+    gopls = {
+      gofumpt = true,
+      staticcheck = true,
+      analyses = { unusedparams = true, shadow = true },
+    },
+  },
 })
 
 -- 5. JAVASCRIPT/TYPESCRIPT LANGUAGE SERVER (ts_ls)
