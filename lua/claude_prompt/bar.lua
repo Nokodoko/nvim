@@ -2,17 +2,19 @@
 -- session of the browser tab this editor was opened from, instead of to a bare
 -- model endpoint.
 --
--- WHY. qutebrowser's source view (`gf`, <Space>s) runs this editor in a tab
--- next to the page it shows, and the icarus bar keeps a session on that page:
+-- WHY. The browser opens this editor on a page in two ways: the icarus bar's
+-- nvim split (<Ctrl+g>; serve runs nvim on its own host over WS /pty) and
+-- qutebrowser's source view (`gf`, <Space>s; nvim on the browser's host). In
+-- both, the icarus bar keeps a session on that page:
 -- it can read the page, drive the tab, and remembers what was asked there. A
 -- prompt sent to a model endpoint has none of that. Sent here, the editor and
 -- the bar are one conversation.
 --
 -- HOW IT FINDS THE SESSION. icarus serve keys a bar conversation by
 -- (browser DevTools endpoint, tab target id) -- see cmd/icarus/serve_bar.go,
--- barTurnRequest. qutebrowser exports both, and the serve address, into the
--- editor's environment when it starts it (qutebrowser/icarus/client.py,
--- editor_env):
+-- barTurnRequest. Whoever starts the editor exports both, and the serve
+-- address, into its environment (serve: internal/web/ptybarenv.go;
+-- qutebrowser: qutebrowser/icarus/client.py, editor_env):
 --   ICARUS_BAR_URL         the serve, as this host reaches it
 --   ICARUS_BAR_CDP         the browser, as serve knows it -- this is what says
 --                          WHICH HOST's browser the tab is in
@@ -33,10 +35,10 @@ M.max_time_s = 600
 -- The session is a conversational agent; this editor inserts the reply into
 -- the buffer verbatim. Said in the prompt because the session's system prompt
 -- is serve's, not ours.
-M.preamble = '[Asked from the neovim editor the browser opened on this tab: it shows '
-  .. "the page's source, or a file beside it. The reply is inserted into the editor "
-  .. 'buffer as-is, so output only what was requested, with no preamble and no '
-  .. 'closing remarks; answer a question in as few words as it takes.]'
+M.preamble = '[Asked from a neovim buffer the browser opened on this tab: the buffer is '
+  .. "the page's source or a prompt being drafted, not the page itself. The reply "
+  .. 'is inserted into that buffer as-is, so output only what was requested, with '
+  .. 'no preamble and no closing remarks; answer a question in as few words as it takes.]'
 
 --- The tab this editor is attached to, or nil when the browser did not start it.
 function M.target()
