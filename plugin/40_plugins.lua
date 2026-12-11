@@ -341,8 +341,9 @@ end)
 -- compaction (bursty, rare) and measured marginally faster. Flip the port if
 -- that ever inverts.
 --
--- No subscription and no `:Copilot auth` step -- llama.cpp ignores the bearer
--- token, so api_key returns a constant. (minuet treats a STRING api_key as an
+-- No subscription and no `:Copilot auth` step -- the monty proxy takes the
+-- shared lane key (see lua/icarus_endpoint.lua api_key), so there is nothing
+-- to authenticate interactively. (minuet treats a STRING api_key as an
 -- env-var *name* and a FUNCTION as the literal key -- see minuet/utils.lua
 -- get_api_key.)
 --
@@ -376,9 +377,10 @@ if vim.g.no_minuet ~= 1 then later(function()
         end_point = 'http://monty:8085/v1/chat/completions',
         model = 'qwen3.8-flash-next',
         name = 'monty',
-        -- Function form => used verbatim as the key. llama.cpp ignores it,
-        -- but minuet aborts the request when the key resolves to nil.
-        api_key = function() return 'local-no-auth' end,
+        -- Function form => used verbatim as the key. The monty proxy enforces
+        -- it, so this must be the real lane key, not a placeholder; minuet
+        -- aborts the request when the key resolves to nil.
+        api_key = function() return require('icarus_endpoint').api_key('http://monty:8085') end,
         stream = true,
         optional = {
           max_tokens = 256,
@@ -402,7 +404,8 @@ if vim.g.no_minuet ~= 1 then later(function()
         transform = {
           function(req)
             local ep = require('icarus_endpoint').resolve({
-              model = 'qwen3.8-flash-next', base = 'http://monty:8085', key = 'local-no-auth',
+              model = 'qwen3.8-flash-next', base = 'http://monty:8085',
+              key = require('icarus_endpoint').api_key('http://monty:8085'),
             })
             -- icarus defaults to qwen0 (:8084), the agent queue; same weights on qwen1 (:8085).
             local base = ep.provider == 'llamacpp-monty-qwen0' and 'http://monty:8085' or ep.base
@@ -503,9 +506,10 @@ end) end
 -- the sibling monty:8085 (`-qwen1`) serves the same weights at 64k.
 --
 -- api_key_cmd is mandatory -- loadRequiredConfig warns and bails without a
--- key -- but llama.cpp does NOT enforce the bearer token (vLLM, which this
--- config used before, did), so a constant is enough and serve.env is no longer
--- read here.
+-- key -- and the monty proxy ENFORCES it (401 "missing or wrong API key"), so
+-- it must be the real lane key. *_cmd is split on whitespace and exec'd with no
+-- shell, so it cannot expand $VAR or ~: cat takes the absolute path. The key is
+-- read once here, then overridden per request by follow_icarus below.
 -- Reasoning suppression: Qwen3.8 emits reasoning_content by default and it
 -- burns the token budget and clutters the chat pane. The verified knob on this
 -- llama.cpp endpoint is `enable_thinking=false`; the vLLM spelling
@@ -566,18 +570,17 @@ later(function()
 
   -- $OPENAI_API_KEY BEATS api_key_cmd: loadRequiredConfig (chatgpt/api.lua)
   -- checks the environment first and only falls back to the command when the
-  -- variable is unset. llama.cpp ignores the bearer header, so an inherited
-  -- cloud key is now harmless -- but hiding it keeps the wire request
-  -- byte-identical to what this config intends, and would still be load-bearing
-  -- if the endpoint ever went back to an auth-enforcing server. Hide it for the
-  -- duration of setup() (api.setup() reads the env synchronously) and restore
-  -- it, so :terminal and child jobs keep seeing it.
+  -- variable is unset. The monty proxy enforces the bearer token, so an
+  -- inherited cloud key would 401 -- hiding it keeps the wire request
+  -- byte-identical to what this config intends. Hide it for the duration of
+  -- setup() (api.setup() reads the env synchronously) and restore it, so
+  -- :terminal and child jobs keep seeing it.
   local inherited_openai_key = vim.env.OPENAI_API_KEY
   vim.env.OPENAI_API_KEY = nil
 
   require('chatgpt').setup({
     api_host_cmd = 'echo http://monty:8084',
-    api_key_cmd = 'echo local-no-auth',
+    api_key_cmd = 'cat /home/n0ko/.config/llama-monty.key',
     yank_register = '+',
     chat = {
       welcome_message = ICARUS_BANNER,
@@ -660,7 +663,8 @@ later(function()
   local Api = require('chatgpt.api')
   local function follow_icarus(custom_params)
     local ep = require('icarus_endpoint').resolve({
-      model = ICARUS_MODEL, base = 'http://monty:8084', key = 'local-no-auth',
+      model = ICARUS_MODEL, base = 'http://monty:8084',
+      key = require('icarus_endpoint').api_key('http://monty:8084'),
     })
     Api.COMPLETIONS_URL = ep.base .. '/v1/completions'
     Api.CHAT_COMPLETIONS_URL = ep.base .. '/v1/chat/completions'
@@ -839,5 +843,55 @@ MiniDeps.now(function()
   add('Mofiqul/dracula.nvim')
 
   -- Enable only one
-vim.cmd('color tokyodark')
+  --
+  -- tokyodark: fully transparent background.
+  -- Upstream already makes `Normal`, `NormalNC`, `NormalFloat`, `Terminal`,
+  -- `SignColumn` and friends transparent (`highlight { bg = p.bg0 } +
+  -- transparent_bg`, where `transparent_bg` substitutes `NONE` when
+  -- `config.transparent_background` is set). What it does NOT do is clear the
+  -- groups that paint the chrome -- StatusLine, StatusLineNC, the message
+  -- pane, Pmenu, TabLine, the gutter -- so the desktop shows through the text
+  -- area but the bar, popup and pane still carry alpha-255 bg0/bg1.
+  --
+  -- SETUP BEFORE `:color`: upstream defaults already request `true`, but the
+  -- order is what makes the request count -- setup() installs the config that
+  -- colors/tokyodark.lua reads, so it has to run first.
+  require('tokyodark').setup({ transparent_background = true })
+  vim.cmd('color tokyodark')
+  -- Upstream builds Normal and Terminal through `transparent_bg` (verified on
+  -- monty: `Normal` and `Terminal` end up with fg only). The remaining opaque
+  -- surface is the chrome groups -- StatusLine, the msg pane, pmenu -- which
+  -- draw on this scheme's bg0/bg1. Clear bg on every group the scheme left
+  -- with a bg, reading the current state rather than a hand-kept list, so a
+  -- dependency bump cannot leave a group opaque.
+  --
+  -- Keep bg on the two cursor bands: CursorLine/CursorColumn carry NO fg, so
+  -- clearing their bg erases them entirely and `cursorline = true` stops
+  -- marking the line (CursorLine only shows while it has any attribute).
+  -- They stay a faint band -- the price of an otherwise fully transparent bg.
+  local keep_bg = { CursorLine = true, CursorColumn = true }
+  local cleared = {}
+  for _, id in ipairs(vim.fn.getcompletion('', 'highlight')) do
+    local attr = vim.api.nvim_get_hl(0, { name = id })
+    if attr.bg and not keep_bg[id] then
+      cleared[#cleared + 1] = id
+      vim.api.nvim_set_hl(0, id, { fg = attr.fg, fg_indexed = attr.fg_indexed,
+                                   sp = attr.sp, bold = attr.bold, italic = attr.italic,
+                                   underline = attr.underline, reverse = attr.reverse })
+    end
+  end
 end)
+
+-- Gruvbox transparency: clear background highlight groups when gruvbox loads.
+vim.api.nvim_create_autocmd("ColorScheme", {
+  pattern = "gruvbox",
+  callback = function()
+    for _, group in ipairs({
+      "Normal", "NormalNC", "NormalFloat",
+      "SignColumn", "EndOfBuffer", "LineNr",
+    }) do
+      pcall(vim.api.nvim_set_hl, 0, group, { bg = "NONE" })
+    end
+  end,
+  desc = "Gruvbox: transparent background",
+})
