@@ -168,10 +168,14 @@ local function left_arrow_frontmatter(select_keys, row, col)
   vim.api.nvim_win_set_cursor(0, { row, col })
   vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(select_keys .. '<Left>', true, false, true), 'tx', false)
   vim.wait(500, function() return vim.api.nvim_buf_line_count(buf) == 6 end)
+  -- The wrap is applied and visual mode is exited from the SAME scheduled
+  -- callback, so once the fences have landed <Esc> is already queued; drain the
+  -- typeahead (a short fixed wait) before reading the mode.
+  vim.wait(150, function() return false end)
   return vim.api.nvim_buf_get_lines(buf, 0, -1, false)
 end
 
-check('<Left> in visual-LINE fences the selected lines', function()
+check('<Left> in visual-LINE fences the selected lines and ends in NORMAL', function()
   eq(left_arrow_frontmatter('Vj', 2, 0), {
     'title line',
     '---',
@@ -180,9 +184,10 @@ check('<Left> in visual-LINE fences the selected lines', function()
     '---',
     'tail line',
   })
+  if vim.fn.mode() ~= 'n' then error('still in mode ' .. vim.fn.mode() .. ' after frontmatter wrap') end
 end)
 
-check('<Left> in visual-CHAR fences the whole lines the selection touches', function()
+check('<Left> in visual-CHAR fences the whole lines the selection touches and ends in NORMAL', function()
   eq(left_arrow_frontmatter('vj$', 2, 0), {
     'title line',
     '---',
@@ -191,9 +196,10 @@ check('<Left> in visual-CHAR fences the whole lines the selection touches', func
     '---',
     'tail line',
   })
+  if vim.fn.mode() ~= 'n' then error('still in mode ' .. vim.fn.mode() .. ' after frontmatter wrap') end
 end)
 
-check('<Left> on a single line fences just that line', function()
+check('<Left> on a single line fences just that line and ends in NORMAL', function()
   eq(left_arrow_frontmatter('V', 3, 0), {
     'title line',
     'body one',
@@ -202,6 +208,7 @@ check('<Left> on a single line fences just that line', function()
     '---',
     'tail line',
   })
+  if vim.fn.mode() ~= 'n' then error('still in mode ' .. vim.fn.mode() .. ' after frontmatter wrap') end
 end)
 
 check('<Left> in NORMAL mode is untouched by the binding', function()

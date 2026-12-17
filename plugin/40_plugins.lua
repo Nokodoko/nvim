@@ -323,9 +323,9 @@ later(function()
 end)
 
 -- minuet-ai.nvim (local inline completion) ==================================
--- nvim-model:managed model=qwen3.8-flash-next host=monty:8085
+-- nvim-model:managed model=qwen-4 host=monty:8085
 --
--- Replaces GitHub Copilot with the Qwen3.8-Flash-Next llama.cpp server on
+-- Replaces GitHub Copilot with the Qwen-4 llama.cpp server on
 -- `monty` -- the same weights the :Icarus chat and the icarus harness run, so
 -- completion, chat and the agents all reason over one model. copilot.lua could
 -- NOT be reused: its config surface (auth_provider_url / copilot_model /
@@ -375,7 +375,7 @@ if vim.g.no_minuet ~= 1 then later(function()
     provider_options = {
       openai_compatible = {
         end_point = 'http://monty:8085/v1/chat/completions',
-        model = 'qwen3.8-flash-next',
+        model = 'qwen-4',
         name = 'monty',
         -- Function form => used verbatim as the key. The monty proxy enforces
         -- it, so this must be the real lane key, not a placeholder; minuet
@@ -404,7 +404,7 @@ if vim.g.no_minuet ~= 1 then later(function()
         transform = {
           function(req)
             local ep = require('icarus_endpoint').resolve({
-              model = 'qwen3.8-flash-next', base = 'http://monty:8085',
+              model = 'qwen-4', base = 'http://monty:8085',
               key = require('icarus_endpoint').api_key('http://monty:8085'),
             })
             -- icarus defaults to qwen0 (:8084), the agent queue; same weights on qwen1 (:8085).
@@ -490,11 +490,19 @@ if vim.g.no_minuet ~= 1 then later(function()
 end) end
 
 -- ChatGPT.nvim (Icarus chat) ===============================================
--- nvim-model:managed model=qwen3.8-flash-next host=monty:8084
--- The chat surface is branded "Icarus" because it talks to local inference
--- (the Qwen3.8-Flash-Next llama.cpp server on `monty`), not OpenAI. The
--- endpoint is OpenAI-compatible, so only the host + model ids differ from
--- upstream.
+-- nvim-model:managed model=dsv4.1017-flare host=live
+-- The chat surface is branded "Icarus" because it talks to local inference, not
+-- OpenAI: icarus's LIVE web endpoint (lua/icarus_endpoint.lua), which this fleet
+-- currently serves with dsv4.1017-flare. The endpoint is OpenAI-compatible, so
+-- only the host + model ids differ from upstream -- and follow_icarus re-resolves
+-- both per request, so neither is spelled into a request path.
+--
+-- Every label that NAMES that model (border title, banner tagline, settings
+-- panel) is repainted from the same resolve by refresh_label, because each one
+-- used to be a literal: they went on printing `qwen3.8-flash-next` after the
+-- fleet moved onto dsv4.1017, claiming a model the editor no longer called.
+-- The labels show the fleet's display alias (`dsv4.1017`), not the wire id
+-- (`dsv4.1017-flare`); MODEL_ALIAS is the single mapping between them.
 --
 -- Host resolution order (chatgpt/api.lua loadOptionalConfig):
 --   1. $OPENAI_API_HOST if set   2. api_host_cmd below
@@ -523,10 +531,30 @@ end) end
 -- are silently ignored by the plugin, which is why the previous config's
 -- titles never showed.
 
--- The only model this endpoint serves. Referenced wherever a model id has to
--- be sent, so the three request paths (chat, edit, :ChatGPTRun actions) cannot
--- drift apart again.
-local ICARUS_MODEL = 'qwen3.8-flash-next'
+-- Fallback model id and host: used for the labels and for requests only until
+-- the first successful resolve, and shared by the three request paths (chat,
+-- edit, :ChatGPTRun actions) so they cannot drift apart -- or drift from the
+-- fleet -- when icarus serve is unreachable.
+local ICARUS_MODEL = 'dsv4.1017-flare'
+local ICARUS_FALLBACK_HOST = 'http://monty:8084'
+
+-- Display names for wire model ids: the request must send the id the backend
+-- answers to, but that id is not the name anyone says out loud. `dsv4.1017` is
+-- the provider alias in ~/.icarus/settings.json and GET /provider's
+-- gatewayAlias for `dsv4.1017-flare`. Only painted labels are shortened -- the
+-- `model` field on the wire stays the id, because a display alias in a request
+-- body is a 404.
+local MODEL_ALIAS = { ['dsv4.1017-flare'] = 'dsv4.1017' }
+local function display_model(model)
+  return MODEL_ALIAS[model] or model
+end
+
+--- The model label every Icarus surface paints, one formatter so the border
+--- title and the banner tagline cannot say different things. `host` is a base
+--- URL; only the authority is shown.
+local function icarus_label(model, host)
+  return string.format(' ICARUS · %s @ %s ', display_model(model), (host or ''):gsub('^%a+://', ''))
+end
 
 -- Sampling temperature for the paths that write into a BUFFER (edits and every
 -- buffer-mutating :ChatGPTRun action), as opposed to the chat pane, which stays
@@ -551,9 +579,10 @@ local ICARUS_BANNER = [[
  ██  ██     ███████ ██████  ██  ██ ██████
  ██  ██     ██   ██ ██  ██  ██  ██     ██
  ██  ██████ ██   ██ ██   ██ ██████ ██████
-
-        local inference · qwen3.8-flash-next @ monty:8084
 ]]
+-- The banner's final line names the live model, so it is appended at setup and
+-- repainted by refresh_label -- never written into ICARUS_BANNER.
+local ICARUS_TAGLINE = '\n        local inference · %s @ %s\n'
 
 later(function()
   add('jackMort/ChatGPT.nvim')
@@ -583,7 +612,7 @@ later(function()
     api_key_cmd = 'cat /home/n0ko/.config/llama-monty.key',
     yank_register = '+',
     chat = {
-      welcome_message = ICARUS_BANNER,
+      welcome_message = ICARUS_BANNER .. string.format(ICARUS_TAGLINE, display_model(ICARUS_MODEL), ICARUS_FALLBACK_HOST:gsub('^%a+://', '')),
       loading_text = 'icarus is thinking',
       question_sign = '',
       answer_sign = 'ﮧ',
@@ -606,7 +635,7 @@ later(function()
       border = {
         highlight = 'FloatBorder',
         style = 'rounded',
-        text = { top = ' ICARUS · qwen3.8-flash-next @ monty:8084 ' }, -- nvim-model:title
+        text = { top = icarus_label(ICARUS_MODEL, ICARUS_FALLBACK_HOST) }, -- nvim-model:title
       },
       buf_options = { filetype = 'markdown' },
     },
@@ -663,8 +692,8 @@ later(function()
   local Api = require('chatgpt.api')
   local function follow_icarus(custom_params)
     local ep = require('icarus_endpoint').resolve({
-      model = ICARUS_MODEL, base = 'http://monty:8084',
-      key = require('icarus_endpoint').api_key('http://monty:8084'),
+      model = ICARUS_MODEL, base = ICARUS_FALLBACK_HOST,
+      key = require('icarus_endpoint').api_key(ICARUS_FALLBACK_HOST),
     })
     Api.COMPLETIONS_URL = ep.base .. '/v1/completions'
     Api.CHAT_COMPLETIONS_URL = ep.base .. '/v1/chat/completions'
@@ -679,6 +708,37 @@ later(function()
   end
   Api.completions = function(custom_params, ...)
     return completions(follow_icarus(custom_params), ...)
+  end
+
+  -- Live labels ---------------------------------------------------------------
+  -- The border title and the settings panel are painted from the plugin's own
+  -- config tables when a surface OPENS, so they have to be current at that
+  -- moment; repainting after the fact would be invisible. Refresh the tables --
+  -- and the two banner strings -- from icarus's live endpoint before each entry
+  -- point, and leave the request paths to their own resolve (follow_icarus),
+  -- so the label can never be newer than the model actually called.
+  local Config = require('chatgpt.config')
+  local function refresh_label()
+    local ep = require('icarus_endpoint').resolve({
+      model = ICARUS_MODEL, base = ICARUS_FALLBACK_HOST,
+      key = require('icarus_endpoint').api_key(ICARUS_FALLBACK_HOST),
+    })
+    local host = (ep.base or ICARUS_FALLBACK_HOST):gsub('^%a+://', '')
+    Config.options.openai_params.model = ep.model
+    Config.options.openai_edit_params.model = ep.model
+    Config.options.popup_window.border.text.top = icarus_label(ep.model, host)
+    Config.options.chat.welcome_message =
+      ICARUS_BANNER .. string.format(ICARUS_TAGLINE, display_model(ep.model), host)
+  end
+  refresh_label()
+
+  local module = require('chatgpt.module')
+  for _, name in ipairs({
+    'open_chat', 'open_chat_with', 'open_chat_with_awesome_prompt',
+    'edit_with_instructions', 'run_action',
+  }) do
+    local open = module[name]
+    module[name] = function(...) refresh_label() return open(...) end
   end
 
   -- :ChatGPTRun actions carry their OWN model id, hardcoded per action in the

@@ -24,7 +24,7 @@
 -- BUFFER LAYOUT (a plain modifiable buffer, so it yanks, greps and diffs
 -- normally):
 --
---    ICARUS · session 17ab… · llamacpp-monty-qwen0/qwen3.8-flash-next · ready
+--    ICARUS · session 17ab… · flare-monty-dsv41017/dsv4.1017-flare · ready
 --
 --   ▸ you
 --   <user text>
