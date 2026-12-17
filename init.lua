@@ -282,3 +282,33 @@ vim.lsp.config('ts_ls', {
     },
   },
 })
+
+-- 6. C / C++ / CUDA LANGUAGE SERVER (clangd)
+-- clangd handles c, cpp and cuda (.cu). For CUDA it needs the toolkit's
+-- include dir so cuda_runtime.h & friends resolve; we probe the usual
+-- locations and only add the flag when the header actually exists, so hosts
+-- without a CUDA toolkit still get working C/C++ clangd. Include flags go in
+-- init_options.fallbackFlags (clangd's mechanism), NOT as bare CLI args.
+local function cuda_fallback_flags()
+  local candidates = { '/opt/cuda/include', '/usr/local/cuda/include', '/usr/cuda/include' }
+  local env = vim.env.CONDA_PREFIX or vim.env.CUDA_HOME
+  if env then table.insert(candidates, env .. '/include') end
+  for _, dir in ipairs(candidates) do
+    if vim.fn.isdirectory(dir) == 1 and vim.fn.filereadable(dir .. '/cuda_runtime.h') == 1 then
+      return { '-I' .. dir, '--cuda-gpu-arch=sm_52' }
+    end
+  end
+  return { '--cuda-gpu-arch=sm_52' }
+end
+
+vim.lsp.enable('clangd')
+vim.lsp.config('clangd', {
+  cmd = { 'clangd', '--background-index', '--clang-tidy', '--header-insertion=never' },
+  filetypes = { 'c', 'cpp', 'cuda', 'objc', 'objcpp' },
+  root_markers = { 'compile_commands.json', 'compile_flags.txt', '.git', '.clangd' },
+  init_options = {
+    clangdFileStatus = true,
+    fallbackFlags = cuda_fallback_flags(),
+  },
+  single_file_support = true,
+})
