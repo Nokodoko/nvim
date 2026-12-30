@@ -113,18 +113,14 @@ function M.api_key(base)
   return 'local-no-auth'
 end
 
---- Turn a fetched catalog into an endpoint. Pure: no I/O beyond reading
---- settings.json, so it is safe to call from an async callback.
-local function extract(data)
-  if not data then return nil end
-  local provider, model = next(data.default or {})
-  if not provider then return nil end
-  for _, p in ipairs(data.all or {}) do
-    if p.id == provider and not p['local'] then return nil end
-  end
-  local settings = read_json(M.settings_path)
+--- The OpenAI-compatible endpoint for one configured provider, or nil when
+--- settings.json gives it no `base_url` (the cloud providers: they speak
+--- OAuth/CLI transports, not a raw /v1/chat/completions an editor can call).
+---@param settings? table decoded settings.json; read here when omitted
+local function provider_endpoint(provider, model, settings)
+  settings = settings or read_json(M.settings_path)
   local pcfg = settings and settings.providers and settings.providers[provider]
-  if not pcfg or type(pcfg.base_url) ~= 'string' then return nil end
+  if type(pcfg) ~= 'table' or type(pcfg.base_url) ~= 'string' then return nil end
   local key = pcfg.api_key_env and env_value(pcfg.api_key_env)
   return {
     provider = provider,
@@ -134,6 +130,45 @@ local function extract(data)
     -- has it, so fall back to the shared resolver rather than a dead constant.
     key = (key and key ~= '') and key or M.api_key(pcfg.base_url),
   }
+end
+
+--- Endpoint for an explicitly chosen provider/model (the chat model picker),
+--- independent of icarus's live default. Nil when the provider is unknown or
+--- has no raw endpoint.
+function M.for_provider(provider, model)
+  return provider_endpoint(provider, model)
+end
+
+--- The "provider/model" ids from a GET /provider catalog that an editor can
+--- actually call: the provider is `local` (serve's own flag) AND settings.json
+--- gives it a base_url. Same source as the TUI and web-ui pickers, minus the
+--- entries a raw OpenAI request could only 404 or 401 on.
+---@param data table decoded catalog (icarus_models.fetch)
+---@return string[] sorted ids
+function M.routable(data)
+  local settings = read_json(M.settings_path)
+  local out = {}
+  for _, p in ipairs((data or {}).all or {}) do
+    if p['local'] and provider_endpoint(p.id, nil, settings) then
+      for model_id in pairs(p.models or {}) do
+        table.insert(out, p.id .. '/' .. model_id)
+      end
+    end
+  end
+  table.sort(out)
+  return out
+end
+
+--- Turn a fetched catalog into an endpoint. Pure: no I/O beyond reading
+--- settings.json, so it is safe to call from an async callback.
+local function extract(data)
+  if not data then return nil end
+  local provider, model = next(data.default or {})
+  if not provider then return nil end
+  for _, p in ipairs(data.all or {}) do
+    if p.id == provider and not p['local'] then return nil end
+  end
+  return provider_endpoint(provider, model)
 end
 
 --- Ask serve, off the UI loop, and update the cache when the answer lands.
