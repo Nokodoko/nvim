@@ -379,7 +379,13 @@ end
 ---      captured here (getpos is read-only and allowed) and the actual edits are
 ---      deferred with vim.schedule, which runs after the expr returns and the
 ---      lock is released.
---- Returns '' so the mapping contributes nothing and visual mode simply ends.
+---   3. Visual mode must END with normal mode. An <expr> mapping body cannot
+---      `stopinsert()`/`nvim_input('\27')` (textlock again), and simply returning
+---      '' does not reliably drop out of the selection, so the scheduled body
+---      feeds <Esc> with `feedkeys(..., 'n')` -- 'n' does NOT remap, which is
+---      what we want: <Esc> reaches the editor as a literal exit, never as a
+---      count or another mapping.
+--- Returns '' so the mapping contributes nothing.
 --- Registered in 'x' mode only, so NORMAL/INSERT `<Left>` are untouched.
 function M.frontmatter_wrap()
   local buf = vim.api.nvim_get_current_buf()
@@ -392,8 +398,14 @@ function M.frontmatter_wrap()
   -- Defer the edits out of the textlocked expr body. Insert the LOWER fence
   -- first so the upper insert's index stays valid.
   vim.schedule(function()
-    vim.api.nvim_buf_set_lines(buf, last, last, false, { '---' })
-    vim.api.nvim_buf_set_lines(buf, first - 1, first - 1, false, { '---' })
+    -- Only touch the buffer if we are still looking at the buffer the selection
+    -- was made in (the schedule runs a beat after the keypress).
+    if vim.api.nvim_buf_is_valid(buf) then
+      vim.api.nvim_buf_set_lines(buf, last, last, false, { '---' })
+      vim.api.nvim_buf_set_lines(buf, first - 1, first - 1, false, { '---' })
+    end
+    -- Leave visual mode for normal mode (constraint 3).
+    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes('<Esc>', true, false, true), 'n', false)
   end)
   return ''
 end

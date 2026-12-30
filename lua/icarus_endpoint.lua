@@ -9,7 +9,8 @@
 -- be `local` (cloud providers speak OAuth/CLI, not a raw OpenAI endpoint);
 -- its base_url and api_key_env come from ~/.icarus/settings.json, the key
 -- value from $ENV or ~/.config/icarus/serve.env (the same file icarus-serve
--- loads). llama.cpp ignores the bearer token; vLLM (DeepSeek) enforces it.
+-- loads). The monty llama.cpp servers (:8084/:8085) enforce --api-key and
+-- answer 401 without it; cai's does not. See `key_for`.
 --
 -- Any failure returns the last good endpoint, else the static fallback the
 -- plugin blocks were configured with -- the editor never loses completion
@@ -68,6 +69,40 @@ local function env_value(name)
   return nil
 end
 
+-- The key the monty llama.cpp servers check, by env-var name. Used whenever a
+-- monty base_url has no api_key_env of its own: ~/.icarus/settings.json on
+-- this account does not list the monty providers at all, and every plugin's
+-- static fallback points at monty.
+M.monty_key_env = 'LLAMA_MONTY_API_KEY'
+
+local function is_monty(base)
+  return base:match('^https?://monty[:/]') ~= nil
+    or base:match('^https?://10%.0%.0%.1[:/]') ~= nil
+end
+
+--- Bearer token for `base`: LLAMA_MONTY_API_KEY for a monty server, else a
+--- placeholder (the open servers ignore it; callers abort on a nil key).
+---
+--- The env var alone is NOT a reliable source: nothing on lewis exports it, so
+--- `env_value` returned the placeholder and every monty request 401'd
+--- (measured 2026-12-09: placeholder 401, key file 200). The proxy fronts
+--- :8084/:8085 and reads ~/.config/llama-monty.key, so read that when the
+--- variable is unset.
+function M.key_for(base)
+  if type(base) == 'string' and is_monty(base) then
+    local key = env_value(M.monty_key_env)
+    if key and key ~= '' then return key end
+    local f = io.open(vim.fn.expand('~/.config/llama-monty.key'), 'r')
+    if f then
+      local from_file = f:read('l')
+      f:close()
+      if from_file and from_file ~= '' then return from_file end
+    end
+    return 'local-no-auth'
+  end
+  return 'local-no-auth'
+end
+
 --- Turn a fetched catalog into an endpoint. Pure: no I/O beyond reading
 --- settings.json, so it is safe to call from an async callback.
 local function extract(data)
@@ -81,11 +116,12 @@ local function extract(data)
   local pcfg = settings and settings.providers and settings.providers[provider]
   if not pcfg or type(pcfg.base_url) ~= 'string' then return nil end
   local key = pcfg.api_key_env and env_value(pcfg.api_key_env) or nil
+  local base = pcfg.base_url:gsub('/+$', ''):gsub('/v1$', '')
   return {
     provider = provider,
     model = model,
-    base = (pcfg.base_url:gsub('/+$', ''):gsub('/v1$', '')),
-    key = key or 'local-no-auth',
+    base = base,
+    key = key or M.key_for(base),
   }
 end
 

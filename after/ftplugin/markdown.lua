@@ -55,8 +55,10 @@ vim.api.nvim_set_hl(0, '@markup.link.label.markdown_inline', { fg = '#7dcfff', b
 -- Fold with tree-sitter
 vim.cmd('setlocal foldmethod=expr foldexpr=v:lua.vim.treesitter.foldexpr()')
 
--- Disable built-in `gO` mapping in favor of 'mini.basics'
-vim.keymap.del('n', 'gO', { buffer = 0 })
+-- Disable built-in `gO` mapping in favor of 'mini.basics'. pcall: a
+-- markdown -> markdown.promptmd promotion re-sources this file after the
+-- mapping is already gone, and keymap.del errors (E31) on a missing mapping.
+pcall(vim.keymap.del, 'n', 'gO', { buffer = 0 })
 
 -- Set formatprg to prettier so `gq` on visual selections formats markdown
 -- (including table alignment). Requires prettier installed via Mason or system.

@@ -111,7 +111,12 @@ end
 -- auto-enable autocmd in plugin/40_plugins.lua matches the PLAIN 'markdown'
 -- pattern, which (verified) does not fire for the compound filetype
 -- 'markdown.promptmd' at all, so there's no race to win there.
-vim.treesitter.language.register("promptmd", "markdown.promptmd")
+-- Only when the parser loads: registered without one, the runtime markdown
+-- ftplugin's bare `vim.treesitter.start()` resolves to promptmd and throws
+-- "No parser for language" on every markdown -> promptmd promotion.
+if vim.treesitter.language.add("promptmd") then
+  vim.treesitter.language.register("promptmd", "markdown.promptmd")
+end
 
 -- Detection above runs only when a file is OPENED. A buffer that starts as
 -- plain markdown (a new file, or prose) and grows tag sections later --

@@ -12,8 +12,12 @@
 -- for this compound filetype (verified with nvim_create_autocmd -- compound
 -- filetypes are NOT split for ordinary autocmd pattern matching, only for
 -- the built-in ftplugin loader). So nothing else starts a parser for this
--- buffer; start promptmd explicitly.
-vim.treesitter.start(0, 'promptmd')
+-- buffer; start promptmd explicitly. The grammar is a local build
+-- (~/Programs/tree-sitter-promptmd) that a host may not have; fall back to
+-- plain markdown highlighting rather than erroring on every promotion.
+if not pcall(vim.treesitter.start, 0, 'promptmd') then
+  pcall(vim.treesitter.start, 0, 'markdown')
+end
 
 vim.cmd('setlocal foldmethod=expr foldexpr=v:lua.vim.treesitter.foldexpr()')
 
