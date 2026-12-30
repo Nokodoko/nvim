@@ -28,13 +28,17 @@ f:write(vim.json.encode({ providers = {
   ['lane-b'] = { base_url = 'http://10.9.9.2:8000/v1' },
   ['claude-code'] = {},
   ['dark-local'] = {},
+  ['lane-down'] = { base_url = 'http://10.9.9.3:8084/v1' },
 } }))
 f:close()
 vim.env.TEST_LANE_KEY = 'lane-a-secret'
 
 local catalog = {
   default = { ['lane-b'] = 'model-b1' },
+  -- lane-down keeps a static model list while its server is down.
+  connected = { 'lane-a', 'lane-b', 'claude-code' },
   all = {
+    { id = 'lane-down', ['local'] = true, models = { ['model-down'] = {} } },
     { id = 'lane-a', ['local'] = true, models = { ['model-a1'] = {}, ['model-a2'] = {} } },
     { id = 'lane-b', ['local'] = true, models = { ['model-b1'] = {} } },
     { id = 'claude-code', ['local'] = false, models = { ['claude-opus-5-6'] = {} } },
@@ -45,7 +49,7 @@ local catalog = {
 local endpoint = require('icarus_endpoint')
 endpoint.settings_path = settings_path
 
-check('routable lists only local providers with a base_url, sorted', function()
+check('routable lists only connected local providers with a base_url, sorted', function()
   local got = endpoint.routable(catalog)
   assert(vim.deep_equal(got, { 'lane-a/model-a1', 'lane-a/model-a2', 'lane-b/model-b1' }),
     vim.inspect(got))

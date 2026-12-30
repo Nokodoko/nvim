@@ -140,16 +140,24 @@ function M.for_provider(provider, model)
 end
 
 --- The "provider/model" ids from a GET /provider catalog that an editor can
---- actually call: the provider is `local` (serve's own flag) AND settings.json
---- gives it a base_url. Same source as the TUI and web-ui pickers, minus the
---- entries a raw OpenAI request could only 404 or 401 on.
+--- actually call: the provider is `local` (serve's own flag), serve lists it
+--- as `connected` (reachable right now -- a `static` lane keeps its model list
+--- while its server is down, e.g. basalt-monty-* on 2026-12-30), AND this
+--- host's settings.json gives it a base_url. Same source as the TUI and web-ui
+--- pickers, minus the entries a raw OpenAI request could only fail on.
 ---@param data table decoded catalog (icarus_models.fetch)
 ---@return string[] sorted ids
 function M.routable(data)
   local settings = read_json(M.settings_path)
+  local connected = nil
+  if type((data or {}).connected) == 'table' then
+    connected = {}
+    for _, id in ipairs(data.connected) do connected[id] = true end
+  end
   local out = {}
   for _, p in ipairs((data or {}).all or {}) do
-    if p['local'] and provider_endpoint(p.id, nil, settings) then
+    if p['local'] and (connected == nil or connected[p.id])
+        and provider_endpoint(p.id, nil, settings) then
       for model_id in pairs(p.models or {}) do
         table.insert(out, p.id .. '/' .. model_id)
       end
