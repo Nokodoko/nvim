@@ -2,8 +2,10 @@
 local M = {}
 
 -- Default configuration
+-- An editor the browser opened on a page (lua/claude_prompt/bar.lua) prompts
+-- that page's icarus session; any other editor prompts the model endpoint.
 M.config = {
-  model = 'icarus',
+  model = require('claude_prompt.bar').target() and 'bar' or 'icarus',
   max_tokens = 1024,
 }
 
@@ -11,27 +13,29 @@ M.config = {
 --   backend = 'claude'  -> shells out to `claude -p --model <id>`
 --   backend = 'openai'  -> POSTs to an OpenAI-compatible /v1/chat/completions
 --                          (local inference; `host` + `model` are the target)
--- 'icarus' is the default: the Qwen3.8-Flash-Next llama.cpp server on monty
--- (icarus provider `llamacpp-monty-qwen0`), the same endpoint the :Icarus chat
--- uses (see plugin/40_plugins.lua, nvim-model:managed).
+--   backend = 'bar'     -> POSTs to icarus serve's /bar/turn as the browser tab
+--                          this editor was opened from (claude_prompt/bar.lua)
+-- 'icarus' is the default: openai_compat pointed at icarus's LIVE web endpoint
+-- (lua/icarus_endpoint.lua), which this fleet serves with dsv4.1017-flare. The
+-- host/model below are only the fallback when icarus serve cannot be asked; the
+-- :Icarus chat resolves the same way (see lua/icarus.lua, nvim-model:managed).
 M.models = {
+  { name = 'browser session', id = 'bar', backend = 'bar' },
   { name = 'icarus', id = 'icarus', backend = 'openai',
-    host = 'http://monty:8084', model = 'qwen3.8-flash-next' },
+    host = 'http://monty:8084', model = 'dsv4.1017-flare' },
   { name = 'Sonnet 4.5', id = 'sonnet', backend = 'claude' },
   { name = 'Opus 4.6', id = 'opus', backend = 'claude' },
   { name = 'Haiku 4.5', id = 'haiku', backend = 'claude' },
 }
 
--- llama.cpp (monty:8084) does not enforce a bearer token, so a constant is
--- enough here. The previous endpoint was a vLLM server that DID enforce one and
--- read DSV41_API_KEY out of ~/.config/icarus/serve.env; that indirection is
--- gone. It is kept as a function (not a literal) so swapping back to an
--- auth-enforcing endpoint is a one-line change on the request path below.
-local cached_api_key = nil
-
+-- The monty proxy fronts :8084/:8085 and ENFORCES the bearer token (401
+-- "missing or wrong API key"), so this must be the real lane key. Resolution
+-- lives in one place -- lua/icarus_endpoint.lua api_key -- so the chat pane,
+-- minuet and this path cannot drift apart on a key rotation. `host` is a
+-- per-model field (see M.models), not a config default.
 function M.api_key()
-  if not cached_api_key then cached_api_key = 'local-no-auth' end
-  return cached_api_key
+  local model = M.current_model()
+  return require('icarus_endpoint').api_key(model and model.host)
 end
 
 -- Look up the model table entry for the active model
@@ -134,7 +138,23 @@ Rules:
   -- Per-backend command, stdin payload, and response parser. Both backends
   -- receive their payload on stdin so nothing is shell-escaped into argv.
   local cmd, stdin_payload, parse
-  if model.backend == 'openai' then
+  if model.backend == 'bar' then
+    local bar = require('claude_prompt.bar')
+    local target = bar.target()
+    if not target then
+      callback(nil, 'browser session: this editor was not opened from a browser tab (pick another model with :ClaudeModel)')
+      return
+    end
+    cmd = {
+      'curl', '-sS', '-N', '--max-time', tostring(bar.max_time_s),
+      '-H', 'Content-Type: application/json',
+      '-d', '@-',
+      target.url .. '/bar/turn',
+    }
+    -- The session has its own system prompt; ours rides in the turn text.
+    stdin_payload = vim.json.encode(bar.body(target, user_prompt))
+    parse = bar.parse
+  elseif model.backend == 'openai' then
     -- The 'icarus' entry follows icarus's LIVE web model (lua/icarus_endpoint.lua),
     -- so a /swap or /fleet repoints it; its static host/model are the fallback.
     local key = M.api_key()

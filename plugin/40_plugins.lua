@@ -329,9 +329,9 @@ later(function()
 end)
 
 -- minuet-ai.nvim (local inline completion) ==================================
--- nvim-model:managed model=qwen3.8-flash-next host=monty:8085
+-- nvim-model:managed model=qwen-4 host=monty:8085
 --
--- Replaces GitHub Copilot with the Qwen3.8-Flash-Next llama.cpp server on
+-- Replaces GitHub Copilot with the Qwen-4 llama.cpp server on
 -- `monty` -- the same weights the :Icarus chat and the icarus harness run, so
 -- completion, chat and the agents all reason over one model. copilot.lua could
 -- NOT be reused: its config surface (auth_provider_url / copilot_model /
@@ -347,8 +347,9 @@ end)
 -- compaction (bursty, rare) and measured marginally faster. Flip the port if
 -- that ever inverts.
 --
--- No subscription and no `:Copilot auth` step -- llama.cpp ignores the bearer
--- token, so api_key returns a constant. (minuet treats a STRING api_key as an
+-- No subscription and no `:Copilot auth` step -- the monty proxy takes the
+-- shared lane key (see lua/icarus_endpoint.lua api_key), so there is nothing
+-- to authenticate interactively. (minuet treats a STRING api_key as an
 -- env-var *name* and a FUNCTION as the literal key -- see minuet/utils.lua
 -- get_api_key.)
 --
@@ -380,11 +381,12 @@ if vim.g.no_minuet ~= 1 then later(function()
     provider_options = {
       openai_compatible = {
         end_point = 'http://monty:8085/v1/chat/completions',
-        model = 'qwen3.8-flash-next',
+        model = 'qwen-4',
         name = 'monty',
-        -- Function form => used verbatim as the key. llama.cpp ignores it,
-        -- but minuet aborts the request when the key resolves to nil.
-        api_key = function() return 'local-no-auth' end,
+        -- Function form => used verbatim as the key. The monty proxy enforces
+        -- it, so this must be the real lane key, not a placeholder; minuet
+        -- aborts the request when the key resolves to nil.
+        api_key = function() return require('icarus_endpoint').api_key('http://monty:8085') end,
         stream = true,
         optional = {
           max_tokens = 256,
@@ -408,7 +410,8 @@ if vim.g.no_minuet ~= 1 then later(function()
         transform = {
           function(req)
             local ep = require('icarus_endpoint').resolve({
-              model = 'qwen3.8-flash-next', base = 'http://monty:8085', key = 'local-no-auth',
+              model = 'qwen-4', base = 'http://monty:8085',
+              key = require('icarus_endpoint').api_key('http://monty:8085'),
             })
             -- icarus defaults to qwen0 (:8084), the agent queue; same weights on qwen1 (:8085).
             local base = ep.provider == 'llamacpp-monty-qwen0' and 'http://monty:8085' or ep.base
@@ -492,297 +495,13 @@ if vim.g.no_minuet ~= 1 then later(function()
   require('icarus_minuet_fast').apply()
 end) end
 
--- ChatGPT.nvim (Icarus chat) ===============================================
--- nvim-model:managed model=qwen3.8-flash-next host=monty:8084
--- The chat surface is branded "Icarus" because it talks to local inference
--- (the Qwen3.8-Flash-Next llama.cpp server on `monty`), not OpenAI. The
--- endpoint is OpenAI-compatible, so only the host + model ids differ from
--- upstream.
---
--- Host resolution order (chatgpt/api.lua loadOptionalConfig):
---   1. $OPENAI_API_HOST if set   2. api_host_cmd below
--- so exporting OPENAI_API_HOST overrides this without editing the repo.
---
--- monty:8084 is icarus's `llamacpp-monty-qwen0` (see ~/.icarus/settings.json,
--- default_provider) -- the same endpoint icarus itself runs on, so the chat
--- pane and the harness cannot drift onto different GPUs. It declares 262k ctx;
--- the sibling monty:8085 (`-qwen1`) serves the same weights at 64k.
---
--- api_key_cmd is mandatory -- loadRequiredConfig warns and bails without a
--- key -- but llama.cpp does NOT enforce the bearer token (vLLM, which this
--- config used before, did), so a constant is enough and serve.env is no longer
--- read here.
--- Reasoning suppression: Qwen3.8 emits reasoning_content by default and it
--- burns the token budget and clutters the chat pane. The verified knob on this
--- llama.cpp endpoint is `enable_thinking=false`; the vLLM spelling
--- `thinking=false` is silently IGNORED here (re-verified 2026-09-20 against
--- monty:8084 -- see claude_prompt/api.lua).
--- NOTE: *_cmd strings are split on whitespace and exec'd directly (no shell),
--- so shell syntax (${VAR:-x}, pipes, globs) will NOT expand here.
---
--- Option keys follow the plugin's CURRENT schema (popup_window / popup_input /
--- chat.*). The older chat_window / chat_input / top-level welcome_message keys
--- are silently ignored by the plugin, which is why the previous config's
--- titles never showed.
-
--- The only model this endpoint serves. Referenced wherever a model id has to
--- be sent, so the three request paths (chat, edit, :ChatGPTRun actions) cannot
--- drift apart again.
-local ICARUS_MODEL = 'qwen3.8-flash-next'
-
--- Sampling temperature for the paths that write into a BUFFER (edits and every
--- buffer-mutating :ChatGPTRun action), as opposed to the chat pane, which stays
--- at 0. Sent client-side on purpose: a server-side default only applies to
--- requests that omit the field, and these do not.
-local ICARUS_EDIT_TEMPERATURE = 0.2
-
--- Text rendering of icarus.png: amber wing over the white ICARUS wordmark
--- (the same mark the icarus web-ui header wears). Lines 1-7 are the wing,
--- 8-12 the letters; the split drives the two-tone highlight below.
-local ICARUS_WING_LINES = 7
-local ICARUS_BANNER = [[
-                   ▗▄▖   ▟
-             ▄▄▄▖  ▝▜▙  ▟▛
-        ▄▄▄▖  ▝▜▙   ▜▙ ▟▛
-   ▄▄▄▄▖  ▝▜▙  ▜▙  ▜▙▟▛
-       ▝▀▜▙  ▜▙ ▜▙ ▜▛
-           ▝▀▜▙▜▙▜▙▛
-               ▝▀▜▛
- ██  ██████  █████  ██████  ██  ██ ██████
- ██  ██     ██   ██ ██   ██ ██  ██ ██
- ██  ██     ███████ ██████  ██  ██ ██████
- ██  ██     ██   ██ ██  ██  ██  ██     ██
- ██  ██████ ██   ██ ██   ██ ██████ ██████
-
-        local inference · qwen3.8-flash-next @ monty:8084
-]]
-
+-- Icarus chat (ChatGPT.nvim on local inference) ==============================
+-- All configuration lives in lua/icarus.lua: endpoint following, the model
+-- pin + fuzzy model picker (:IcarusModel, or Enter on `model` in <C-o>), the
+-- banner and the mode indicator.
 later(function()
   add('jackMort/ChatGPT.nvim')
-
-  -- Brand colours are literal, not theme tokens: they are lifted from
-  -- icarus.png (gold wing, #eeeeee wordmark) and must read the same on any
-  -- colorscheme, exactly like the web-ui plate.
-  vim.api.nvim_set_hl(0, 'IcarusWing', { fg = '#d9a520' })
-  vim.api.nvim_set_hl(0, 'IcarusWord', { fg = '#eeeeee', bold = true })
-  vim.api.nvim_set_hl(0, 'IcarusTag',  { link = 'Comment' })
-  -- The plugin paints the whole welcome block with ChatGPTWelcome; make that
-  -- the wing colour and overlay the letters afterwards (see apply_banner_hl).
-  vim.api.nvim_set_hl(0, 'ChatGPTWelcome', { link = 'IcarusWing' })
-
-  -- $OPENAI_API_KEY BEATS api_key_cmd: loadRequiredConfig (chatgpt/api.lua)
-  -- checks the environment first and only falls back to the command when the
-  -- variable is unset. llama.cpp ignores the bearer header, so an inherited
-  -- cloud key is now harmless -- but hiding it keeps the wire request
-  -- byte-identical to what this config intends, and would still be load-bearing
-  -- if the endpoint ever went back to an auth-enforcing server. Hide it for the
-  -- duration of setup() (api.setup() reads the env synchronously) and restore
-  -- it, so :terminal and child jobs keep seeing it.
-  local inherited_openai_key = vim.env.OPENAI_API_KEY
-  vim.env.OPENAI_API_KEY = nil
-
-  require('chatgpt').setup({
-    api_host_cmd = 'echo http://monty:8084',
-    api_key_cmd = 'echo local-no-auth',
-    yank_register = '+',
-    chat = {
-      welcome_message = ICARUS_BANNER,
-      loading_text = 'icarus is thinking',
-      question_sign = '',
-      answer_sign = 'ﮧ',
-      max_line_length = 120,
-      keymaps = {
-        close = { '<C-c>', '<Esc>' },
-        yank_last = '<C-y>',
-        scroll_up = '<C-u>',
-        scroll_down = '<C-d>',
-        toggle_settings = '<C-o>',
-        new_session = '<C-n>',
-        cycle_windows = '<Tab>',
-      },
-    },
-    popup_layout = {
-      default = 'center',
-      center = { width = '80%', height = '80%' },
-    },
-    popup_window = {
-      border = {
-        highlight = 'FloatBorder',
-        style = 'rounded',
-        text = { top = ' ICARUS · qwen3.8-flash-next @ monty:8084 ' }, -- nvim-model:title
-      },
-      buf_options = { filetype = 'markdown' },
-    },
-    popup_input = {
-      prompt = '  ',
-      border = {
-        highlight = 'FloatBorder',
-        style = 'rounded',
-        text = { top_align = 'center', top = ' NORMAL ' },
-      },
-      submit = '<Enter>',
-      submit_n = '<C-Enter>',
-      placeholder = 'Ask icarus... (Enter to send)',
-    },
-    settings_window = {
-      border = { style = 'rounded', text = { top = ' Settings ' } },
-    },
-    openai_params = {
-      model = ICARUS_MODEL,
-      frequency_penalty = 0,
-      presence_penalty = 0,
-      max_tokens = 4096,
-      temperature = 0,
-      top_p = 1,
-      n = 1,
-      -- Qwen3.8 streams reasoning_content by default; it burns the token
-      -- budget and clutters the chat pane. Verified live on monty:8084:
-      -- `enable_thinking=false` suppresses it (0 reasoning tokens); the vLLM
-      -- spelling `thinking=false` is IGNORED by llama.cpp and leaks reasoning.
-      chat_template_kwargs = { enable_thinking = false },
-    },
-    openai_edit_params = {
-      model = ICARUS_MODEL,
-      temperature = ICARUS_EDIT_TEMPERATURE,
-      top_p = 1,
-      n = 1,
-      -- `temperature` and `top_p` DO reach the wire: code_edits.lua merges this
-      -- whole table into custom_params (tbl_extend "keep"), and Api.edits copies
-      -- exactly model/messages/temperature/top_p out of it. `n` is dropped, and
-      -- so is this kwarg -- suppression still applies only because Api.edits
-      -- routes through Api.chat_completions, which merges openai_params above.
-      chat_template_kwargs = { enable_thinking = false },
-    },
-  })
-
-  vim.env.OPENAI_API_KEY = inherited_openai_key
-
-  -- Follow icarus's LIVE web model (lua/icarus_endpoint.lua). setup() binds
-  -- the host and key once, from api_host_cmd/api_key_cmd above -- those are
-  -- now only the fallback. Every request path (chat, edits, :ChatGPTRun
-  -- actions) funnels through Api.chat_completions or Api.completions and
-  -- reads the URL/header fields at call time, so re-point them there and let
-  -- the live model id win over openai_params and the per-action ids.
-  local Api = require('chatgpt.api')
-  local function follow_icarus(custom_params)
-    local ep = require('icarus_endpoint').resolve({
-      model = ICARUS_MODEL, base = 'http://monty:8084', key = 'local-no-auth',
-    })
-    Api.COMPLETIONS_URL = ep.base .. '/v1/completions'
-    Api.CHAT_COMPLETIONS_URL = ep.base .. '/v1/chat/completions'
-    Api.AUTHORIZATION_HEADER = 'Authorization: Bearer ' .. ep.key
-    custom_params.model = ep.model
-    custom_params.chat_template_kwargs = require('icarus_endpoint').no_thinking
-    return custom_params
-  end
-  local chat_completions, completions = Api.chat_completions, Api.completions
-  Api.chat_completions = function(custom_params, ...)
-    return chat_completions(follow_icarus(custom_params), ...)
-  end
-  Api.completions = function(custom_params, ...)
-    return completions(follow_icarus(custom_params), ...)
-  end
-
-  -- :ChatGPTRun actions carry their OWN model id, hardcoded per action in the
-  -- plugin's actions.json ("params": {"model": "gpt-5-mini"}), and
-  -- Api.chat_completions merges with vim.tbl_extend("keep", custom, openai) --
-  -- so the action's id WINS over openai_params and monty answers
-  -- `The model "gpt-5-mini" does not exist.` read_actions() re-reads its files
-  -- on every invocation, so wrap the reader rather than fixing up a table once:
-  -- that also covers actions added by a future version of the plugin.
-  --
-  -- The same wrapper pins the edit temperature. Every shipped action is
-  -- type="chat", so they all inherit openai_params.temperature (0) rather than
-  -- openai_edit_params -- but most of them REWRITE THE BUFFER (strategy replace/
-  -- edit/append/prepend/quick_fix) and want the same sampling as an edit. Only
-  -- `display`, which just shows output in a window, stays with the chat value.
-  local BUFFER_STRATEGIES = {
-    replace = true, edit = true, append = true, prepend = true, quick_fix = true,
-  }
-  local actions = require('chatgpt.flows.actions')
-  local read_actions = actions.read_actions
-  actions.read_actions = function()
-    local defs = read_actions()
-    for _, def in pairs(defs) do
-      local params = def.opts and def.opts.params
-      if params then
-        params.model = ICARUS_MODEL
-        if BUFFER_STRATEGIES[def.opts.strategy] then
-          params.temperature = ICARUS_EDIT_TEMPERATURE
-        end
-      end
-    end
-    return defs
-  end
-
-  -- Vim-mode indicator ---------------------------------------------------------
-  -- The prompt popup is a floating window: it has no statusline, and
-  -- 'showmode' is off globally, so insert vs normal was invisible inside it.
-  -- Mirror the mode into the input border title, coloured with the same
-  -- mini.statusline groups the rest of the editor uses.
-  local mode_labels = {
-    n = { 'NORMAL',  'MiniStatuslineModeNormal'  },
-    i = { 'INSERT',  'MiniStatuslineModeInsert'  },
-    v = { 'VISUAL',  'MiniStatuslineModeVisual'  },
-    V = { 'V-LINE',  'MiniStatuslineModeVisual'  },
-    ['\22'] = { 'V-BLOCK', 'MiniStatuslineModeVisual' },
-    R = { 'REPLACE', 'MiniStatuslineModeReplace' },
-    c = { 'COMMAND', 'MiniStatuslineModeCommand' },
-  }
-
-  local function current_chat()
-    local ok, flow = pcall(require, 'chatgpt.flows.chat')
-    if not ok or flow.chat == nil or not flow.chat.active then return nil end
-    return flow.chat
-  end
-
-  local function render_mode()
-    local chat = current_chat()
-    if chat == nil or chat.chat_input == nil then return end
-    local input = chat.chat_input
-    if vim.api.nvim_get_current_buf() ~= input.bufnr then return end
-    local m = vim.fn.mode():sub(1, 1)
-    local label = mode_labels[m] or { 'OTHER', 'MiniStatuslineModeOther' }
-    local NuiText = require('nui.text')
-    pcall(input.border.set_text, input.border, 'top', NuiText(' ' .. label[1] .. ' ', label[2]), 'center')
-  end
-
-  -- Two-tone banner: the plugin already painted every welcome line amber via
-  -- ChatGPTWelcome; re-paint the wordmark rows white and the tagline dim.
-  local ns = vim.api.nvim_create_namespace('icarus_banner')
-  local function apply_banner_hl()
-    local chat = current_chat()
-    if chat == nil or chat.chat_window == nil then return end
-    local buf = chat.chat_window.bufnr
-    if not vim.api.nvim_buf_is_valid(buf) then return end
-    local lines = vim.api.nvim_buf_get_lines(buf, 0, ICARUS_WING_LINES + 8, false)
-    -- Only touch a fresh session: the first wordmark row is a full block glyph.
-    if not (lines[ICARUS_WING_LINES + 1] or ''):find('██', 1, true) then return end
-    vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-    for i, line in ipairs(lines) do
-      local row = i - 1
-      if row >= ICARUS_WING_LINES then
-        local hl = line:find('██', 1, true) and 'IcarusWord' or 'IcarusTag'
-        vim.api.nvim_buf_set_extmark(buf, ns, row, 0, { end_col = #line, hl_group = hl, priority = 200 })
-      end
-    end
-  end
-
-  local group = vim.api.nvim_create_augroup('IcarusChatUI', { clear = true })
-  vim.api.nvim_create_autocmd({ 'ModeChanged', 'BufEnter' }, {
-    group = group,
-    callback = function() vim.schedule(render_mode) end,
-  })
-
-  -- `:Icarus` is the branded entry point; it opens the chat and paints the
-  -- banner once the popup exists. `:ChatGPT*` commands keep working.
-  vim.api.nvim_create_user_command('Icarus', function()
-    vim.cmd('ChatGPT')
-    vim.defer_fn(function()
-      apply_banner_hl()
-      render_mode()
-    end, 30)
-  end, { desc = 'Open the Icarus chat (local GLM inference)' })
+  require('icarus').setup()
 end)
 
 -- Kill-switch for bisecting UI problems: `nvim --cmd "let g:no_noice = 1"`.
@@ -863,3 +582,17 @@ for source, patterns in pairs(lazy_schemes) do
     desc = 'Load ' .. source .. ' on first :colorscheme',
   })
 end
+
+-- Gruvbox transparency: clear background highlight groups when gruvbox loads.
+vim.api.nvim_create_autocmd("ColorScheme", {
+  pattern = "gruvbox",
+  callback = function()
+    for _, group in ipairs({
+      "Normal", "NormalNC", "NormalFloat",
+      "SignColumn", "EndOfBuffer", "LineNr",
+    }) do
+      pcall(vim.api.nvim_set_hl, 0, group, { bg = "NONE" })
+    end
+  end,
+  desc = "Gruvbox: transparent background",
+})

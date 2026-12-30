@@ -9,7 +9,8 @@
 -- be `local` (cloud providers speak OAuth/CLI, not a raw OpenAI endpoint);
 -- its base_url and api_key_env come from ~/.icarus/settings.json, the key
 -- value from $ENV or ~/.config/icarus/serve.env (the same file icarus-serve
--- loads). llama.cpp ignores the bearer token; vLLM (DeepSeek) enforces it.
+-- loads). Both monty lanes are fronted by a proxy that DOES enforce the bearer
+-- token (see M.api_key), so the key is load-bearing, not a placeholder.
 --
 -- Any failure returns the last good endpoint, else the static fallback the
 -- plugin blocks were configured with -- the editor never loses completion
@@ -68,6 +69,104 @@ local function env_value(name)
   return nil
 end
 
+--- The bearer token for the monty lanes, shared by every request path.
+---
+--- :8084/:8085 are NOT raw llama.cpp -- a proxy fronts them that answers 401
+--- {"missing or wrong API key"} for an absent or placeholder token (measured
+--- 2026-12-09: the real key 200s, `local-no-auth` and a bogus key both 401).
+--- The token is `LLAMA_MONTY_API_KEY`, which icarus itself uses for these
+--- providers (`api_key_env` in ~/.icarus/settings.json); the same value lives
+--- in a key file, which is what the proxy reads.
+---
+--- Resolution order: $LLAMA_MONTY_API_KEY, then the key file, then the
+--- settings.json `api_key_env` name for a provider whose base_url matches
+--- `base` -- which covers a /swap onto another auth-enforcing provider, whose
+--- key lives under a different variable. The final fallback is the old
+--- constant, which only works against a server that ignores the header.
+function M.api_key(base)
+  local from_env = env_value('LLAMA_MONTY_API_KEY')
+  if from_env and from_env ~= '' then return from_env end
+  -- Two homes are in play on this host: $HOME is /data/icarus/home (what icarus
+  -- and therefore nvim see) while passwd says /home/n0ko, and the key file is
+  -- only in the latter -- so `~` alone does not find it. Try both.
+  local homes = { vim.fn.expand('~'), '/home/n0ko' }
+  for _, home in ipairs(homes) do
+    local f = io.open(home .. '/.config/llama-monty.key', 'r')
+    if f then
+      local key = f:read('l')
+      f:close()
+      if key and key ~= '' then return key end
+    end
+  end
+  if base then
+    local want = base:gsub('/+$', ''):gsub('/v1$', '')
+    local settings = read_json(M.settings_path)
+    for _, pcfg in pairs((settings or {}).providers or {}) do
+      local url = type(pcfg) == 'table' and pcfg.base_url
+      if type(url) == 'string' and url:gsub('/+$', ''):gsub('/v1$', '') == want
+        and pcfg.api_key_env then
+        local key = env_value(pcfg.api_key_env)
+        if key and key ~= '' then return key end
+      end
+    end
+  end
+  return 'local-no-auth'
+end
+
+--- The OpenAI-compatible endpoint for one configured provider, or nil when
+--- settings.json gives it no `base_url` (the cloud providers: they speak
+--- OAuth/CLI transports, not a raw /v1/chat/completions an editor can call).
+---@param settings? table decoded settings.json; read here when omitted
+local function provider_endpoint(provider, model, settings)
+  settings = settings or read_json(M.settings_path)
+  local pcfg = settings and settings.providers and settings.providers[provider]
+  if type(pcfg) ~= 'table' or type(pcfg.base_url) ~= 'string' then return nil end
+  local key = pcfg.api_key_env and env_value(pcfg.api_key_env)
+  return {
+    provider = provider,
+    model = model,
+    base = (pcfg.base_url:gsub('/+$', ''):gsub('/v1$', '')),
+    -- settings.json names the variable but nothing guarantees the GUI session
+    -- has it, so fall back to the shared resolver rather than a dead constant.
+    key = (key and key ~= '') and key or M.api_key(pcfg.base_url),
+  }
+end
+
+--- Endpoint for an explicitly chosen provider/model (the chat model picker),
+--- independent of icarus's live default. Nil when the provider is unknown or
+--- has no raw endpoint.
+function M.for_provider(provider, model)
+  return provider_endpoint(provider, model)
+end
+
+--- The "provider/model" ids from a GET /provider catalog that an editor can
+--- actually call: the provider is `local` (serve's own flag), serve lists it
+--- as `connected` (reachable right now -- a `static` lane keeps its model list
+--- while its server is down, e.g. basalt-monty-* on 2026-12-30), AND this
+--- host's settings.json gives it a base_url. Same source as the TUI and web-ui
+--- pickers, minus the entries a raw OpenAI request could only fail on.
+---@param data table decoded catalog (icarus_models.fetch)
+---@return string[] sorted ids
+function M.routable(data)
+  local settings = read_json(M.settings_path)
+  local connected = nil
+  if type((data or {}).connected) == 'table' then
+    connected = {}
+    for _, id in ipairs(data.connected) do connected[id] = true end
+  end
+  local out = {}
+  for _, p in ipairs((data or {}).all or {}) do
+    if p['local'] and (connected == nil or connected[p.id])
+        and provider_endpoint(p.id, nil, settings) then
+      for model_id in pairs(p.models or {}) do
+        table.insert(out, p.id .. '/' .. model_id)
+      end
+    end
+  end
+  table.sort(out)
+  return out
+end
+
 --- Turn a fetched catalog into an endpoint. Pure: no I/O beyond reading
 --- settings.json, so it is safe to call from an async callback.
 local function extract(data)
@@ -77,16 +176,7 @@ local function extract(data)
   for _, p in ipairs(data.all or {}) do
     if p.id == provider and not p['local'] then return nil end
   end
-  local settings = read_json(M.settings_path)
-  local pcfg = settings and settings.providers and settings.providers[provider]
-  if not pcfg or type(pcfg.base_url) ~= 'string' then return nil end
-  local key = pcfg.api_key_env and env_value(pcfg.api_key_env) or nil
-  return {
-    provider = provider,
-    model = model,
-    base = (pcfg.base_url:gsub('/+$', ''):gsub('/v1$', '')),
-    key = key or 'local-no-auth',
-  }
+  return provider_endpoint(provider, model)
 end
 
 --- Ask serve, off the UI loop, and update the cache when the answer lands.
@@ -153,17 +243,31 @@ end
 --- Drop the cached answer so the next request re-asks icarus.
 function M.invalidate() cache.at, cache.ep = 0, nil end
 
---- chat_template_kwargs that switch reasoning off on either server family:
---- llama.cpp reads `enable_thinking` and ignores `thinking`; vLLM's DeepSeek
---- template reads `thinking`. Sending both is harmless to each.
-M.no_thinking = { enable_thinking = false, thinking = false }
+--- chat_template_kwargs that switch reasoning off, sent by every editor
+--- request path (minuet, ChatGPT.nvim, claude_prompt).
+---
+--- `enable_thinking` ONLY. The flare DeepSeek lane validates the kwargs and
+--- answers `400 unsupported DeepSeek prompt option: thinking` for the vLLM
+--- spelling, which the plugins show as an opaque API error; `enable_thinking`
+--- alone gives 0 reasoning tokens on flare (:8097, :8084) and on Qwen (:8085)
+--- (measured 2026-12-11).
+M.no_thinking = { enable_thinking = false }
 
 vim.api.nvim_create_user_command('IcarusEndpoint', function()
   M.invalidate()
   -- Explicit request: wait for the truth instead of showing a stale answer.
   local ep = M.resolve_blocking(nil)
   if ep then
-    vim.notify(string.format('icarus endpoint: %s/%s @ %s', ep.provider or '?', ep.model, ep.base))
+    -- The key is reported as resolved/unresolved, never its value: a placeholder
+    -- key against an auth-enforcing proxy fails as an opaque API error, which is
+    -- how the 2026-12-09 401 presented itself.
+    local ok = ep.key ~= 'local-no-auth'
+    vim.notify(string.format('icarus endpoint: %s/%s @ %s (key %s)',
+      ep.provider or '?', ep.model, ep.base, ok and 'resolved' or 'PLACEHOLDER'))
+    if not ok then
+      vim.notify('icarus endpoint: no API key found -- set $LLAMA_MONTY_API_KEY or '
+        .. '~/.config/llama-monty.key', vim.log.levels.ERROR)
+    end
   else
     vim.notify('icarus endpoint: unresolved (serve down or cloud default)', vim.log.levels.WARN)
   end
