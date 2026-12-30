@@ -329,7 +329,7 @@ later(function()
 end)
 
 -- minuet-ai.nvim (local inline completion) ==================================
--- nvim-model:managed model=qwen3.8-flash-next host=monty:8085
+-- nvim-model:managed model=qwen-4 host=monty:8085
 --
 -- Replaces GitHub Copilot with the Qwen3.8-Flash-Next llama.cpp server on
 -- `monty` -- the same weights the :Icarus chat and the icarus harness run, so
@@ -380,7 +380,7 @@ if vim.g.no_minuet ~= 1 then later(function()
     provider_options = {
       openai_compatible = {
         end_point = 'http://monty:8085/v1/chat/completions',
-        model = 'qwen3.8-flash-next',
+        model = 'qwen-4',
         name = 'monty',
         -- Function form => used verbatim as the key. llama.cpp ignores it,
         -- but minuet aborts the request when the key resolves to nil.
@@ -408,7 +408,7 @@ if vim.g.no_minuet ~= 1 then later(function()
         transform = {
           function(req)
             local ep = require('icarus_endpoint').resolve({
-              model = 'qwen3.8-flash-next', base = 'http://monty:8085', key = 'local-no-auth',
+              model = 'qwen-4', base = 'http://monty:8085', key = require('icarus_endpoint').api_key('http://monty:8085'),
             })
             -- icarus defaults to qwen0 (:8084), the agent queue; same weights on qwen1 (:8085).
             local base = ep.provider == 'llamacpp-monty-qwen0' and 'http://monty:8085' or ep.base
@@ -493,7 +493,7 @@ if vim.g.no_minuet ~= 1 then later(function()
 end) end
 
 -- ChatGPT.nvim (Icarus chat) ===============================================
--- nvim-model:managed model=qwen3.8-flash-next host=monty:8084
+-- nvim-model:managed model=qwen-4 host=monty:8085
 -- The chat surface is branded "Icarus" because it talks to local inference
 -- (the Qwen3.8-Flash-Next llama.cpp server on `monty`), not OpenAI. The
 -- endpoint is OpenAI-compatible, so only the host + model ids differ from
@@ -528,7 +528,7 @@ end) end
 -- The only model this endpoint serves. Referenced wherever a model id has to
 -- be sent, so the three request paths (chat, edit, :ChatGPTRun actions) cannot
 -- drift apart again.
-local ICARUS_MODEL = 'qwen3.8-flash-next'
+local ICARUS_MODEL = 'qwen-4'
 
 -- Sampling temperature for the paths that write into a BUFFER (edits and every
 -- buffer-mutating :ChatGPTRun action), as opposed to the chat pane, which stays
@@ -554,7 +554,7 @@ local ICARUS_BANNER = [[
  ██  ██     ██   ██ ██  ██  ██  ██     ██
  ██  ██████ ██   ██ ██   ██ ██████ ██████
 
-        local inference · qwen3.8-flash-next @ monty:8084
+        local inference · qwen-4 @ monty:8085
 ]]
 
 later(function()
@@ -609,7 +609,7 @@ later(function()
       border = {
         highlight = 'FloatBorder',
         style = 'rounded',
-        text = { top = ' ICARUS · qwen3.8-flash-next @ monty:8084 ' }, -- nvim-model:title
+        text = { top = ' ICARUS · qwen-4 @ monty:8085 ' }, -- nvim-model:title
       },
       buf_options = { filetype = 'markdown' },
     },
@@ -666,7 +666,7 @@ later(function()
   local Api = require('chatgpt.api')
   local function follow_icarus(custom_params)
     local ep = require('icarus_endpoint').resolve({
-      model = ICARUS_MODEL, base = 'http://monty:8084', key = 'local-no-auth',
+      model = ICARUS_MODEL, base = 'http://monty:8084', key = require('icarus_endpoint').api_key('http://monty:8085'),
     })
     Api.COMPLETIONS_URL = ep.base .. '/v1/completions'
     Api.CHAT_COMPLETIONS_URL = ep.base .. '/v1/chat/completions'
@@ -863,3 +863,17 @@ for source, patterns in pairs(lazy_schemes) do
     desc = 'Load ' .. source .. ' on first :colorscheme',
   })
 end
+
+-- Gruvbox transparency: clear background highlight groups when gruvbox loads.
+vim.api.nvim_create_autocmd("ColorScheme", {
+  pattern = "gruvbox",
+  callback = function()
+    for _, group in ipairs({
+      "Normal", "NormalNC", "NormalFloat",
+      "SignColumn", "EndOfBuffer", "LineNr",
+    }) do
+      pcall(vim.api.nvim_set_hl, 0, group, { bg = "NONE" })
+    end
+  end,
+  desc = "Gruvbox: transparent background",
+})

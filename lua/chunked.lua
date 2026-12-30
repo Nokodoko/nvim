@@ -446,9 +446,10 @@ local function render_chunk(bufnr, chunk, index, cfg)
     hl = clean_close and 'ChunkBoundaryIdeal' or 'ChunkBoundaryGood'
   end
 
+  -- A virtual line below the chunk's last row, not right_align virt_text on
+  -- it: right-aligned text sits over any line long enough to reach it.
   vim.api.nvim_buf_set_extmark(bufnr, ns, last.end_row, 0, {
-    virt_text = { { label, hl } },
-    virt_text_pos = 'right_align',
+    virt_lines = { { { label, hl } } },
   })
 end
 
