@@ -42,6 +42,27 @@
 -- - "See 'path/to/file'" means see open file at described path and read it.
 -- - `:SomeCommand ...` or `:lua ...` means execute mentioned command.
 
+-- Cache compiled Lua bytecode for every module and plugin/ file.
+if vim.loader then vim.loader.enable() end
+
+-- Start language servers right after the first screen is drawn instead of
+-- inside startup's FileType event, so spawning gopls & co. never delays the
+-- first paint. Calls made during startup are queued; later calls run directly,
+-- and enable() after startup attaches already-open buffers itself.
+do
+  local enable, pending = vim.lsp.enable, {}
+  vim.lsp.enable = function(name, flag)
+    if vim.v.vim_did_enter == 1 then return enable(name, flag) end
+    pending[#pending + 1] = { name, flag }
+  end
+  vim.api.nvim_create_autocmd('VimEnter', { once = true, callback = function()
+    vim.schedule(function()
+      vim.lsp.enable = enable
+      for _, p in ipairs(pending) do enable(p[1], p[2]) end
+    end)
+  end })
+end
+
 local uv = vim.uv or vim.loop
 vim.g.__startup_hrtime = uv and uv.hrtime and uv.hrtime() or nil
 
@@ -207,12 +228,35 @@ vim.lsp.config('basedpyright', {
     })
 
 --------------------------------------------------
-    vim.api.nvim_buf_set_keymap(bufnr, '<leader>l',':LspPyriright', {
+    -- A buffer-local user command (these opts are user-command opts; the old
+    -- nvim_buf_set_keymap call was missing its mode argument and errored).
+    vim.api.nvim_buf_create_user_command(bufnr, 'LspPyrightSetPythonPath', function(opts)
+      for _, c in ipairs(vim.lsp.get_clients({ bufnr = bufnr, name = 'basedpyright' })) do
+        c.settings = vim.tbl_deep_extend('force', c.settings or {}, { python = { pythonPath = opts.args } })
+        c:notify('workspace/didChangeConfiguration', { settings = c.settings })
+      end
+    end, {
       desc = 'Reconfigure basedpyright with the provided python path',
       nargs = 1,
       complete = 'file',
     })
   end,
+})
+
+-- GO LANGUAGE SERVER (gopls)
+-- ~/go/bin is not always on the PATH nvim inherits (e.g. launched from dmenu), so fall back to it.
+vim.lsp.enable('gopls')
+vim.lsp.config('gopls', {
+  cmd = { vim.fn.exepath('gopls') ~= '' and 'gopls' or vim.fn.expand('~/go/bin/gopls') },
+  filetypes = { 'go', 'gomod', 'gowork', 'gotmpl' },
+  root_markers = { 'go.work', 'go.mod', '.git' },
+  settings = {
+    gopls = {
+      gofumpt = true,
+      staticcheck = true,
+      analyses = { unusedparams = true, shadow = true },
+    },
+  },
 })
 
 -- 5. JAVASCRIPT/TYPESCRIPT LANGUAGE SERVER (ts_ls)
@@ -237,4 +281,34 @@ vim.lsp.config('ts_ls', {
       },
     },
   },
+})
+
+-- 6. C / C++ / CUDA LANGUAGE SERVER (clangd)
+-- clangd handles c, cpp and cuda (.cu). For CUDA it needs the toolkit's
+-- include dir so cuda_runtime.h & friends resolve; we probe the usual
+-- locations and only add the flag when the header actually exists, so hosts
+-- without a CUDA toolkit still get working C/C++ clangd. Include flags go in
+-- init_options.fallbackFlags (clangd's mechanism), NOT as bare CLI args.
+local function cuda_fallback_flags()
+  local candidates = { '/opt/cuda/include', '/usr/local/cuda/include', '/usr/cuda/include' }
+  local env = vim.env.CONDA_PREFIX or vim.env.CUDA_HOME
+  if env then table.insert(candidates, env .. '/include') end
+  for _, dir in ipairs(candidates) do
+    if vim.fn.isdirectory(dir) == 1 and vim.fn.filereadable(dir .. '/cuda_runtime.h') == 1 then
+      return { '-I' .. dir, '--cuda-gpu-arch=sm_52' }
+    end
+  end
+  return { '--cuda-gpu-arch=sm_52' }
+end
+
+vim.lsp.enable('clangd')
+vim.lsp.config('clangd', {
+  cmd = { 'clangd', '--background-index', '--clang-tidy', '--header-insertion=never' },
+  filetypes = { 'c', 'cpp', 'cuda', 'objc', 'objcpp' },
+  root_markers = { 'compile_commands.json', 'compile_flags.txt', '.git', '.clangd' },
+  init_options = {
+    clangdFileStatus = true,
+    fallbackFlags = cuda_fallback_flags(),
+  },
+  single_file_support = true,
 })

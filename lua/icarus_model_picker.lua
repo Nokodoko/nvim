@@ -26,8 +26,11 @@ local fallback_entries = {
 }
 
 --- Open the provider/model telescope picker.
----@param opts table|nil `{ on_select = function(display_string) }`.
----  Defaults to inserting the selected string at the cursor position.
+---@param opts table|nil `{ on_select = function(display_string), entries?, prompt_title? }`.
+---  `on_select` defaults to inserting the selected string at the cursor.
+---  `entries` replaces the live fetch with a caller-built list (the chat
+---  picker passes only the models it can route to); `prompt_title` overrides
+---  the title.
 function M.pick(opts)
   opts = opts or {}
   local has_telescope = pcall(require, 'telescope')
@@ -36,14 +39,18 @@ function M.pick(opts)
     return
   end
 
-  local icarus_models = require('icarus_models')
-  local data = icarus_models.fetch()
-  local entries = data and icarus_models.flatten(data) or fallback_entries
-  if data == nil then
-    vim.notify(
-      string.format('icarus serve not running at %s -- showing static fallback list', icarus_models.addr),
-      vim.log.levels.WARN
-    )
+  local entries, fallback = opts.entries, false
+  if entries == nil then
+    local icarus_models = require('icarus_models')
+    local data = icarus_models.fetch()
+    entries = data and icarus_models.flatten(data) or fallback_entries
+    fallback = data == nil
+    if fallback then
+      vim.notify(
+        string.format('icarus serve not running at %s -- showing static fallback list', icarus_models.addr),
+        vim.log.levels.WARN
+      )
+    end
   end
 
   local pickers = require('telescope.pickers')
@@ -63,7 +70,8 @@ function M.pick(opts)
 
   pickers
     .new({}, {
-      prompt_title = 'icarus provider/model' .. (data == nil and ' (fallback, serve unreachable)' or ''),
+      prompt_title = opts.prompt_title
+        or ('icarus provider/model' .. (fallback and ' (fallback, serve unreachable)' or '')),
       finder = finders.new_table({ results = entries }),
       sorter = conf.generic_sorter({}),
       attach_mappings = function(prompt_bufnr, _)

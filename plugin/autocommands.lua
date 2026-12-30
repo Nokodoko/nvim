@@ -109,6 +109,67 @@ vim.cmd([[
     autocmd FileType python inoremap bh #!/usr/bin/env python3
     autocmd FileType python inoremap !s stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.PIPE, text=True)
     autocmd FileType python inoremap Ff # vim: set fdm=marker fdl=0 foldmethod=marker foldlevel=0:
+    " go shortcut binds, python equivalents
+    autocmd FileType python inoremap <Left> int
+    autocmd FileType python inoremap <Right> str
+    autocmd FileType python inoremap <Down> type
+    autocmd FileType python inoremap <Up> bytes()<esc>i
+    autocmd FileType python inoremap <M-Left> dict[key](value)<esc>Fk
+    autocmd FileType python inoremap <M-Right> lambda :<esc>F:
+    autocmd FileType python inoremap <M-Up> queue.Queue()<esc>Fq
+    autocmd FileType python inoremap <M-r> for i, v in enumerate():<cr><esc>O
+    autocmd FileType python inoremap <M-R> for v in :<cr><esc>O
+    autocmd FileType python inoremap <M-CR> return
+    autocmd FileType python inoremap <M-F20> []<esc>i
+    autocmd FileType python inoremap <F5> queue.Queue()
+    autocmd FileType python inoremap <F6> ctx = {}
+    autocmd FileType python inoremap .. =
+    autocmd FileType python inoremap :: ...
+    autocmd FileType python inoremap :imp import
+    autocmd FileType python inoremap :case elif :
+    autocmd FileType python inoremap :s match :<cr>case :<esc>F:
+    autocmd FileType python inoremap :ar x = []<esc>F[
+    autocmd FileType python inoremap ** :[]<esc>F[
+    autocmd FileType python inoremap :dsl [x for x in ]<esc>F[
+    autocmd FileType python inoremap :make []<esc>i
+    autocmd FileType python inoremap :gar x = []<esc>F[
+    autocmd FileType python inoremap :add x.append()<esc>F(
+    autocmd FileType python inoremap :append x.append(...)<esc>F(
+    autocmd FileType python inoremap :del x.remove()<esc>F(
+    autocmd FileType python inoremap :amap m = {}<esc>F{
+    autocmd FileType python inoremap :map m = {}
+    autocmd FileType python inoremap :dmap del m[]<esc>F[
+    autocmd FileType python inoremap :L <-
+    autocmd FileType python inoremap :wait import threading<cr>lock = threading.Lock()
+    autocmd FileType python inoremap :mut lock = threading.Lock()
+    autocmd FileType python inoremap :wg lock = threading.Lock()
+    autocmd FileType python inoremap :mu lock = threading.Lock()
+    autocmd FileType python inoremap :mar json.dumps()<esc>F(
+    autocmd FileType python inoremap :umar json.loads()<esc>F(
+    autocmd FileType python inoremap e<Right> if :<cr><esc>O
+    autocmd FileType python inoremap e<down> if :<cr>raise<esc>O
+    autocmd FileType python inoremap :? RC=$?
+    autocmd FileType python inoremap :NS ns=notify-send
+    autocmd FileType python inoremap :DM dmenu='dmenu -m 0 -fn VictorMono:size=20 -nf green -nb black -nf green -sb black'
+    autocmd FileType python inoremap :DN dun='dunstify -h int:value:'
+    autocmd FileType python inoremap <leader>x :! chmod +x ./%
+    autocmd FileType python inoremap f<Right> for i in range():<cr><esc>O
+    autocmd FileType python inoremap s<Right> class (object):<cr>def __init__(self):<cr>pass<esc>3k0f(
+    autocmd FileType python inoremap m<Right> def main():<cr>if __name__ == "__main__":<cr>main()<esc>2k0fa
+    autocmd FileType python inoremap i<Right> def ():<cr>pass<esc>O
+    autocmd FileType python inoremap vok v = m.get("", None)<cr>if v is not None:<cr>print(v)<esc>3k0f"
+    autocmd FileType python inoremap fout print()<esc>F(
+    autocmd FileType python inoremap fof print(, end='')<esc>F,
+    autocmd FileType python inoremap fos f"{}"<esc>F{
+    autocmd FileType python inoremap foe Exception("")<esc>F"
+    autocmd FileType python inoremap toe self.assertEqual(, )<esc>F,
+    autocmd FileType python inoremap scan input()<esc>F(
+    autocmd FileType python inoremap lout print()<esc>F(
+    autocmd FileType python inoremap lop print()<esc>F(
+    autocmd FileType python inoremap lof raise Exception()<esc>F(
+    autocmd FileType python inoremap iu import
+    autocmd FileType python inoremap nN ✗
+    autocmd FileType python inoremap yY ✓
   augroup end
 
   augroup sh
@@ -234,6 +295,144 @@ vim.cmd([[
   autocmd FileType toml inoremap tk tokio = { version = "1", features = ["full"] }
   augroup end
 
+
+  augroup c
+    autocmd!
+    " go shortcut binds, c equivalents; .cu files share the group (filetype cuda)
+    autocmd FileType c,cuda inoremap <Left> int
+    autocmd FileType c,cuda inoremap <Right> char *
+    autocmd FileType c,cuda inoremap <Down> struct
+    autocmd FileType c,cuda inoremap <Up> (uint8_t []){0}<esc>i
+    autocmd FileType c,cuda inoremap <M-Left> map[key](value)<esc>Fk
+    autocmd FileType c,cuda inoremap <M-Right> void (*fn)() = NULL;
+    autocmd FileType c,cuda inoremap <M-Up> queue_t q = queue_init();<esc>Fq
+    autocmd FileType c,cuda inoremap <M-r> for (size_t i = 0; i < ; i++) {<cr><esc>O
+    autocmd FileType c,cuda inoremap <M-R> for (size_t i = 0; i < ; i++) {<cr><esc>O
+    autocmd FileType c,cuda inoremap <M-CR> return
+    autocmd FileType c,cuda inoremap <M-F20> int[] = {0};<esc>i
+    autocmd FileType c,cuda inoremap <F5> queue_t q = queue_init();
+    autocmd FileType c,cuda inoremap <F6> ctx_t ctx = {0};
+    autocmd FileType c,cuda inoremap .. =
+    autocmd FileType c,cuda inoremap :: ...
+    autocmd FileType c,cuda inoremap :imp #include <>
+    autocmd FileType c,cuda inoremap :case case :<cr>break;<esc>kf:
+    autocmd FileType c,cuda inoremap :s switch () {<cr>case :<cr>break;<cr>}<esc>2kf:
+    autocmd FileType c,cuda inoremap :ar int[] = {0};<esc>F{
+    autocmd FileType c,cuda inoremap ** :[]<esc>F[
+    autocmd FileType c,cuda inoremap :dsl int[] = {0};<esc>F{
+    autocmd FileType c,cuda inoremap :make int[] = {0};<esc>F{
+    autocmd FileType c,cuda inoremap :gar int[] = {0};<esc>F{
+    autocmd FileType c,cuda inoremap :add x = realloc(x, );<esc>F,
+    autocmd FileType c,cuda inoremap :append x = realloc(x, );<esc>F,
+    autocmd FileType c,cuda inoremap :del free();<esc>F(
+    autocmd FileType c,cuda inoremap :amap struct { int k; int v; }[] = {0};<esc>F{
+    autocmd FileType c,cuda inoremap :map struct { int k; int v; }[] = {0};
+    autocmd FileType c,cuda inoremap :dmap free();<esc>F(
+    autocmd FileType c,cuda inoremap :L <-
+    autocmd FileType c,cuda inoremap :wait pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;
+    autocmd FileType c,cuda inoremap :mut pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;
+    autocmd FileType c,cuda inoremap :wg pthread_t t;
+    autocmd FileType c,cuda inoremap :mu pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;
+    autocmd FileType c,cuda inoremap :mar json_dumps()<esc>F(
+    autocmd FileType c,cuda inoremap :umar json_loads()<esc>F(
+    autocmd FileType c,cuda inoremap e<Right> if () {<cr><esc>O
+    autocmd FileType c,cuda inoremap e<down> if () { return -1; }<esc>F)
+    autocmd FileType c,cuda inoremap :? RC=$?
+    autocmd FileType c,cuda inoremap :NS ns=notify-send
+    autocmd FileType c,cuda inoremap :DM dmenu='dmenu -m 0 -fn VictorMono:size=20 -nf green -nb black -nf green -sb black'
+    autocmd FileType c,cuda inoremap :DN dun='dunstify -h int:value:'
+    autocmd FileType c,cuda inoremap <leader>x :! chmod +x ./%
+    autocmd FileType c,cuda inoremap f<Right> for (int i = 0; i < ; i++) {<cr><esc>O
+    autocmd FileType c,cuda inoremap s<Right> struct {<cr>} ;<esc>O
+    autocmd FileType c,cuda inoremap m<Right> int main(int argc, char **argv) {<cr>return 0;<cr>}<esc>2k0f{
+    autocmd FileType c,cuda inoremap i<Right> int (*fn)() = NULL;<esc>F*
+    autocmd FileType c,cuda inoremap vok int v = 0;<cr>int ok = 0;<esc>O
+    autocmd FileType c,cuda inoremap fout printf("\n");<esc>F"
+    autocmd FileType c,cuda inoremap fof printf("");<esc>F"
+    autocmd FileType c,cuda inoremap fos sprintf(, "");<esc>F,
+    autocmd FileType c,cuda inoremap foe fprintf(stderr, "");<esc>F"
+    autocmd FileType c,cuda inoremap toe assert();<esc>F(
+    autocmd FileType c,cuda inoremap scan scanf("");<esc>F"
+    autocmd FileType c,cuda inoremap lout printf("\n");<esc>F"
+    autocmd FileType c,cuda inoremap lop printf("");<esc>F"
+    autocmd FileType c,cuda inoremap lof exit(EXIT_FAILURE);<esc>F(
+    autocmd FileType c,cuda inoremap iu #include <>
+    autocmd FileType c,cuda inoremap nN \✗
+    autocmd FileType c,cuda inoremap yY \✓
+    " cuda-only binds
+    autocmd FileType cuda inoremap k<Right> __global__ void (int argc, char **argv) {<cr><esc>2k0f(
+    autocmd FileType cuda inoremap <<< <<<, >>><esc>F,
+    autocmd FileType cuda inoremap tidx threadIdx
+    autocmd FileType cuda inoremap bidx blockIdx
+    autocmd FileType cuda inoremap bdim blockDim
+    autocmd FileType cuda inoremap gdim gridDim
+    autocmd FileType cuda inoremap :sync __syncthreads();<esc>F;
+  augroup end
+
+  augroup cpp
+    autocmd!
+    " go shortcut binds, c++ equivalents
+    autocmd FileType cpp inoremap <Left> int
+    autocmd FileType cpp inoremap <Right> std::string
+    autocmd FileType cpp inoremap <Down> class
+    autocmd FileType cpp inoremap <Up> std::vector<uint8_t>()<esc>i
+    autocmd FileType cpp inoremap <M-Left> std::map<key, value>()<esc>F,
+    autocmd FileType cpp inoremap <M-Right> std::function<void()> fn = nullptr;
+    autocmd FileType cpp inoremap <M-Up> std::queue<T> q;<esc>Fq
+    autocmd FileType cpp inoremap <M-r> for (auto i, auto v : ) {<cr><esc>O
+    autocmd FileType cpp inoremap <M-R> for (auto v : ) {<cr><esc>O
+    autocmd FileType cpp inoremap <M-CR> return
+    autocmd FileType cpp inoremap <M-F20> std::vector<int> v{};<esc>i
+    autocmd FileType cpp inoremap <F5> std::queue<T> q;
+    autocmd FileType cpp inoremap <F6> ctx_t ctx{};
+    autocmd FileType cpp inoremap .. =
+    autocmd FileType cpp inoremap :: ...
+    autocmd FileType cpp inoremap :imp #include <>
+    autocmd FileType cpp inoremap :case case :<cr>break;<esc>kf:
+    autocmd FileType cpp inoremap :s switch () {<cr>case :<cr>break;<cr>}<esc>2kf:
+    autocmd FileType cpp inoremap :ar std::vector<int> v{};<esc>F{
+    autocmd FileType cpp inoremap ** :[]<esc>F[
+    autocmd FileType cpp inoremap :dsl std::vector<int> v{};<esc>F{
+    autocmd FileType cpp inoremap :make std::vector<int> v{};<esc>F{
+    autocmd FileType cpp inoremap :gar std::vector<int> v{};<esc>F{
+    autocmd FileType cpp inoremap :add v.push_back();<esc>F(
+    autocmd FileType cpp inoremap :append v.push_back(...);<esc>F(
+    autocmd FileType cpp inoremap :del v.erase();<esc>F(
+    autocmd FileType cpp inoremap :amap std::map<key, value> m{};<esc>F{
+    autocmd FileType cpp inoremap :map std::map<key, value> m{};
+    autocmd FileType cpp inoremap :dmap m.erase();<esc>F(
+    autocmd FileType cpp inoremap :L <-
+    autocmd FileType cpp inoremap :wait std::mutex m;<cr>std::lock_guard<std::mutex> lk(m);
+    autocmd FileType cpp inoremap :mut std::mutex m;
+    autocmd FileType cpp inoremap :wg std::thread t;
+    autocmd FileType cpp inoremap :mu std::mutex m;
+    autocmd FileType cpp inoremap :mar json_dump()<esc>F(
+    autocmd FileType cpp inoremap :umar json_load()<esc>F(
+    autocmd FileType cpp inoremap e<Right> if () {<cr><esc>O
+    autocmd FileType cpp inoremap e<down> if () { return -1; }<esc>F)
+    autocmd FileType cpp inoremap :? RC=$?
+    autocmd FileType cpp inoremap :NS ns=notify-send
+    autocmd FileType cpp inoremap :DM dmenu='dmenu -m 0 -fn VictorMono:size=20 -nf green -nb black -nf green -sb black'
+    autocmd FileType cpp inoremap :DN dun='dunstify -h int:value:'
+    autocmd FileType cpp inoremap <leader>x :! chmod +x ./%
+    autocmd FileType cpp inoremap f<Right> for (int i = 0; i < ; i++) {<cr><esc>O
+    autocmd FileType cpp inoremap s<Right> struct {<cr>};<esc>O
+    autocmd FileType cpp inoremap m<Right> int main(int argc, char **argv) {<cr>return 0;<cr>}<esc>2k0f{
+    autocmd FileType cpp inoremap i<Right> std::function<void()> fn = nullptr;<esc>F*
+    autocmd FileType cpp inoremap vok auto v = m.at("");<cr>auto ok = true;<esc>O
+    autocmd FileType cpp inoremap fout std::cout << "\n";<esc>F"
+    autocmd FileType cpp inoremap fof std::cout << "";<esc>F"
+    autocmd FileType cpp inoremap fos std::format("", );<esc>F,
+    autocmd FileType cpp inoremap foe std::runtime_error("");<esc>F"
+    autocmd FileType cpp inoremap toe EXPECT_EQ(, );<esc>F,
+    autocmd FileType cpp inoremap scan std::cin >> ;<esc>F>
+    autocmd FileType cpp inoremap lout std::cout << "\n";<esc>F"
+    autocmd FileType cpp inoremap lop std::cout << "";<esc>F"
+    autocmd FileType cpp inoremap lof std::abort();<esc>F(
+    autocmd FileType cpp inoremap iu #include <>
+    autocmd FileType cpp inoremap nN \✗
+    autocmd FileType cpp inoremap yY \✓
+  augroup end
 
   augroup terraform
     autocmd!

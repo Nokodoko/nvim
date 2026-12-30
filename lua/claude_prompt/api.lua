@@ -15,23 +15,27 @@ M.config = {
 --                          (local inference; `host` + `model` are the target)
 --   backend = 'bar'     -> POSTs to icarus serve's /bar/turn as the browser tab
 --                          this editor was opened from (claude_prompt/bar.lua)
--- 'icarus' is the default: the Qwen3.8-Flash-Next llama.cpp server on monty
--- (icarus provider `llamacpp-monty-qwen0`), the same endpoint the :Icarus chat
--- uses (see plugin/40_plugins.lua, nvim-model:managed).
+-- 'icarus' is the default: openai_compat pointed at icarus's LIVE web endpoint
+-- (lua/icarus_endpoint.lua), which this fleet serves with dsv4.1017-flare. The
+-- host/model below are only the fallback when icarus serve cannot be asked; the
+-- :Icarus chat resolves the same way (see lua/icarus.lua, nvim-model:managed).
 M.models = {
   { name = 'browser session', id = 'bar', backend = 'bar' },
   { name = 'icarus', id = 'icarus', backend = 'openai',
-    host = 'http://monty:8084', model = 'qwen3.8-flash-next' },
+    host = 'http://monty:8084', model = 'dsv4.1017-flare' },
   { name = 'Sonnet 4.5', id = 'sonnet', backend = 'claude' },
   { name = 'Opus 4.6', id = 'opus', backend = 'claude' },
   { name = 'Haiku 4.5', id = 'haiku', backend = 'claude' },
 }
 
--- monty's llama.cpp (:8084) enforces --api-key: LLAMA_MONTY_API_KEY from $ENV
--- or ~/.config/icarus/serve.env, resolved by icarus_endpoint.key_for.
+-- The monty proxy fronts :8084/:8085 and ENFORCES the bearer token (401
+-- "missing or wrong API key"), so this must be the real lane key. Resolution
+-- lives in one place -- lua/icarus_endpoint.lua api_key -- so the chat pane,
+-- minuet and this path cannot drift apart on a key rotation. `host` is a
+-- per-model field (see M.models), not a config default.
 function M.api_key()
   local model = M.current_model()
-  return require('icarus_endpoint').key_for(model and model.host or 'http://monty:8084')
+  return require('icarus_endpoint').api_key(model and model.host)
 end
 
 -- Look up the model table entry for the active model
