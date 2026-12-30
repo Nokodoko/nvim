@@ -208,30 +208,53 @@ function M.pick_model(on_done)
 end
 
 -- Settings panel --------------------------------------------------------------
--- The plugin's panel edits `model` through a free-text nui Input, and the value
--- was then discarded anyway: follow_icarus overwrites the request's model with
--- the live default. Route Enter on the `model` row to the fuzzy picker instead
--- (other rows keep the plugin's own editor) and repaint the row from the pick.
+-- Two plugin generations are in the fleet, and neither could change the model:
+--   * older (jackMort 5b6d296, monty): every param is a row, `model` edits
+--     through a free-text nui Input -- and the value was discarded anyway,
+--     because follow_icarus overwrites the request's model.
+--   * newer (5c54a7e, lewis): the panel is READ-ONLY and shows only `model`
+--     (and the session name); it has render_content() and no Enter mapping.
+-- In both, Enter on the model row now opens the fuzzy picker and the row is
+-- repainted from the pick; the older panel's other rows keep its own editor.
+local PANEL_TITLE = ' Settings  (Enter on model: pick) '
+
 local function hook_settings_panel()
   local Settings = require('chatgpt.settings')
   local Config = require('chatgpt.config')
-  -- Same order the plugin renders rows in (chatgpt/settings.lua params_order).
+  local read_only_panel = type(Settings.render_content) == 'function'
+  -- Same order the older plugin renders rows in (chatgpt/settings.lua params_order).
   local params_order = { 'model', 'frequency_penalty', 'presence_penalty', 'max_tokens', 'temperature', 'top_p' }
 
-  -- The plugin persists the whole param table (model included) to
+  -- The older plugin persists the whole param table (model included) to
   -- ~/.chatgpt-<type>-params.json whenever any row is edited, and that file
   -- beats the live model on the next open. The model is owned by the pin, so
   -- drop it from what the panel reads back.
   local read_config = Settings.read_config
-  Settings.read_config = function(...)
-    local cfg = read_config(...)
-    if type(cfg) == 'table' then cfg.model = nil end
-    return cfg
+  if type(read_config) == 'function' then
+    Settings.read_config = function(...)
+      local cfg = read_config(...)
+      if type(cfg) == 'table' then cfg.model = nil end
+      return cfg
+    end
   end
 
   local get_panel = Settings.get_settings_panel
-  Settings.get_settings_panel = function(...)
-    local panel = get_panel(...)
+  Settings.get_settings_panel = function(kind, params, session_name, ...)
+    local panel = get_panel(kind, params, session_name, ...)
+
+    if read_only_panel then
+      -- The newer plugin forces its own " Settings (read-only) " title.
+      pcall(panel.border.set_text, panel.border, 'top', PANEL_TITLE)
+      panel:map('n', '<Enter>', function()
+        if vim.api.nvim_win_get_cursor(panel.winid)[1] ~= 1 then return end -- row 1 is model
+        M.pick_model(function(ep)
+          params.model = display_model(ep.model)
+          Settings.render_content(params, session_name)
+        end)
+      end, {})
+      return panel
+    end
+
     local orig_enter
     for _, km in ipairs(vim.api.nvim_buf_get_keymap(panel.bufnr, 'n')) do
       if km.lhs == '<CR>' then orig_enter = km.callback end
@@ -332,7 +355,7 @@ function M.setup()
       placeholder = 'Ask icarus... (Enter to send)',
     },
     settings_window = {
-      border = { style = 'rounded', text = { top = ' Settings  (Enter on model: pick) ' } },
+      border = { style = 'rounded', text = { top = PANEL_TITLE } },
     },
     openai_params = {
       model = ICARUS_MODEL,

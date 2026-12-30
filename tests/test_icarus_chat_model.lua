@@ -101,11 +101,14 @@ check('the pin survives a restart (state file)', function()
   assert(saved.provider == 'lane-a' and saved.model == 'model-a2', vim.inspect(saved))
 end)
 
-check('settings panel: Enter on model opens the picker and repaints the row', function()
+-- Two plugin generations: the older editable panel (Settings.params, one row
+-- per param) and the newer read-only one (Settings.render_content, model only).
+local read_only_panel = type(require('chatgpt.settings').render_content) == 'function'
+print('settings panel generation: ' .. (read_only_panel and 'read-only (newer)' or 'editable (older)'))
+
+local function mounted_panel(params, session_name)
   local Settings = require('chatgpt.settings')
-  local opened_input = false
-  Settings.open_edit_property_input = function() opened_input = true end
-  local panel = Settings.get_settings_panel('chat_completions', { model = 'model-a2', temperature = 0 })
+  local panel = Settings.get_settings_panel('chat_completions', params, session_name)
   -- In the chat the panel is placed by the chat's nui Layout; alone it needs one.
   panel:update_layout({ relative = 'editor', position = 1, size = { width = 40, height = 8 } })
   panel:mount()
@@ -113,7 +116,44 @@ check('settings panel: Enter on model opens the picker and repaints the row', fu
   for _, km in ipairs(vim.api.nvim_buf_get_keymap(panel.bufnr, 'n')) do
     if km.lhs == '<CR>' then enter = km.callback end
   end
-  assert(enter, 'no <CR> mapping')
+  assert(enter, 'no <CR> mapping on the settings panel')
+  return panel, enter
+end
+
+local function row_text(panel, row)
+  local ns = vim.api.nvim_create_namespace('ChatGPTNS')
+  local out = {}
+  for _, m in ipairs(vim.api.nvim_buf_get_extmarks(panel.bufnr, ns, { row, 0 }, { row, -1 }, { details = true })) do
+    for _, chunk in ipairs(m[4].virt_text or {}) do table.insert(out, chunk[1]) end
+  end
+  return table.concat(out)
+end
+
+if read_only_panel then
+  check('read-only settings panel: Enter on model opens the picker and repaints it', function()
+    local params = { model = 'model-a2' }
+    local panel, enter = mounted_panel(params, 'my-session')
+    vim.api.nvim_exec_autocmds('BufWinEnter', { buffer = panel.bufnr })
+    picked.choose = 'lane-a/model-a1'
+    vim.api.nvim_win_set_cursor(panel.winid, { 1, 0 })
+    enter()
+    assert(params.model == 'model-a1', tostring(params.model))
+    local text = row_text(panel, 0)
+    assert(text:find('model-a1', 1, true), 'row 1 shows ' .. text)
+    assert(row_text(panel, 1):find('my-session', 1, true), 'session row kept')
+
+    picked.choose = 'lane-b/model-b1'
+    vim.api.nvim_win_set_cursor(panel.winid, { 2, 0 })
+    enter()
+    assert(params.model == 'model-a1', 'Enter off the model row must not pick')
+    panel:unmount()
+  end)
+else
+check('settings panel: Enter on model opens the picker and repaints the row', function()
+  local Settings = require('chatgpt.settings')
+  local opened_input = false
+  Settings.open_edit_property_input = function() opened_input = true end
+  local panel, enter = mounted_panel({ model = 'model-a2', temperature = 0 })
 
   picked.choose = 'lane-a/model-a1'
   vim.api.nvim_win_set_cursor(panel.winid, { 1, 0 })
@@ -137,6 +177,7 @@ check('settings panel ignores a model persisted in the params file', function()
   assert(Settings.params.temperature == 0.5, 'other persisted params still apply')
   pcall(panel.unmount, panel)
 end)
+end
 
 check('auto unpins and follows the icarus default again', function()
   picked.choose = picked.entries[1]
