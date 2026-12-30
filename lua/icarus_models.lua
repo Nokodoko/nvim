@@ -7,7 +7,41 @@
 
 local M = {}
 
+-- host:port of the icarus serve to ask. The default is right on the host that
+-- runs serve (monty); every other host -- lewis, the Macs -- talks to a serve
+-- elsewhere, and on those a hardcoded loopback meant no catalog at all: the
+-- picker had nothing to list and the editor never followed the live model.
+-- discover() asks `icarus tui --probe --json`, the same resolver the TUI and
+-- the shell pickers use (it also covers lewis's own fallback serve when monty
+-- is down), and replaces this once it answers.
 M.addr = '127.0.0.1:7654'
+
+local probe = { started = false, done = false }
+
+--- Learn where serve is, once, off the UI loop (~0.3s for the probe).
+function M.discover()
+  if probe.started then return end
+  probe.started = true
+  if vim.fn.executable('icarus') ~= 1 then
+    probe.done = true
+    return
+  end
+  local ok = pcall(vim.system, { 'icarus', 'tui', '--probe', '--json' }, { text = true }, function(out)
+    local decoded_ok, data = pcall(vim.json.decode, out.stdout or '')
+    local url = decoded_ok and type(data) == 'table' and data.url
+    if type(url) == 'string' and url ~= '' then
+      M.addr = url:gsub('^%a+://', ''):gsub('/+$', '')
+    end
+    probe.done = true
+  end)
+  if not ok then probe.done = true end
+end
+
+--- Wait (bounded) for discover() -- only for callers that block anyway.
+local function await_discovery(timeout_ms)
+  M.discover()
+  if not probe.done then vim.wait(timeout_ms or 3000, function() return probe.done end, 20) end
+end
 
 --- Fetch and decode the icarus serve provider catalog. BLOCKS the UI loop for
 --- up to `timeout_s`: only for callers the user explicitly invoked and is
@@ -29,6 +63,7 @@ M.addr = '127.0.0.1:7654'
 ---@return table|nil decoded `{all, default, connected}` JSON, or nil on any failure
 ---  (unreachable endpoint, non-zero exit, empty body, or invalid JSON).
 function M.fetch(timeout_s)
+  await_discovery()
   local raw = vim.fn.system({
     'curl', '-sf', '--max-time', tostring(timeout_s or 2),
     'http://' .. M.addr .. '/provider',
@@ -48,6 +83,7 @@ local cache = { data = nil, at = -math.huge, inflight = false }
 ---@param timeout_s? number curl --max-time, seconds (default 8: cold serve is 4-7s)
 ---@param on_done? fun(data: table|nil) called on the main loop when the request settles
 function M.refresh(timeout_s, on_done)
+  M.discover()
   if cache.inflight then return end
   cache.inflight = true
   vim.system({
@@ -98,5 +134,7 @@ function M.flatten(data)
   table.sort(out)
   return out
 end
+
+M.discover()
 
 return M
